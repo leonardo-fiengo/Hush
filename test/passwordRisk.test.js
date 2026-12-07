@@ -91,3 +91,12 @@ test('master password requires both length and a non-predictable score', () => {
   assert.equal(masterPasswordHealth('Password123456789!').acceptable, false)
   assert.equal(masterPasswordHealth('River-Cobalt-Museum-Orbit-83!').acceptable, true)
 })
+
+test('excludes passcodes from password reuse, risk, and vault strength', () => {
+  const password = { password: '0012' }
+  const passcode = { type: 'passcode', password: '0012' }
+  const counts = countPasswords([password, passcode])
+  assert.equal(counts.get('0012'), 1)
+  assert.equal(passwordRisk(passcode, counts).atRisk, false)
+  assert.equal(vaultHealthScore([password, passcode], counts), vaultHealthScore([password]))
+})

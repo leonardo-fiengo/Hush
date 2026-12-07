@@ -2317,6 +2317,7 @@ h2 em {
 .secret-value-block > .input-field > span { margin-bottom: 8px; }
 .secret-value-input { position: relative; }
 .secret-value-input input { width: 100%; min-height: 52px; padding: 0 55px 0 13px; color: var(--ink); font-family: var(--mono); font-size: 14px; border: 1px solid #c9cbbf; border-radius: 11px; outline: 0; background: #fdfcf8; }
+.secret-value-input input::-ms-reveal { display: none; }
 .secret-value-input input:focus { border-color: var(--iris); box-shadow: 0 0 0 3px rgba(112,88,244,.08); }
 .secret-value-input button { position: absolute; top: 7px; right: 7px; display: grid; place-items: center; width: 38px; height: 38px; padding: 0; color: #65675f; border: 0; border-radius: 9px; background: #ecece4; }
 .secret-tools { display: flex; align-items: center; gap: 9px; min-height: 52px; margin-top: 8px; padding: 0 12px; border: 1px solid #d1d3c8; border-radius: 11px; background: #ecece4; }

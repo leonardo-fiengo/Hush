@@ -77,6 +77,7 @@ import {
 const { ARGON2_PARAMS } = defaultVaultApi
 
 const emptyEntry = {
+  type: 'password',
   name: '',
   username: '',
   password: '',
@@ -247,10 +248,9 @@ function SecretList({ entries, passwordCounts, selectedId, setSelectedId, filter
       <div className="filter-row">
         {['all', 'favorites', 'recent', 'risk'].map((item) => <button type="button" key={item} aria-pressed={filter === item} className={filter === item ? 'active' : ''} onClick={() => setFilter(item)}>{item === 'all' ? 'All items' : item === 'favorites' ? 'Starred' : item === 'recent' ? 'Recent' : 'At risk'}</button>)}
       </div>
-      <div className="secret-list" aria-label="Saved logins">
+      <div className="secret-list" aria-label="Saved secrets">
         {entries.map((entry, index) => {
-          const health = passwordHealth(entry, passwordCounts)
-          const risk = passwordRisk(entry, passwordCounts)
+          const risk = entry.type === 'passcode' ? null : passwordRisk(entry, passwordCounts)
           return (
             <button
               type="button"
@@ -261,8 +261,8 @@ function SecretList({ entries, passwordCounts, selectedId, setSelectedId, filter
               style={{ '--row-delay': `${Math.min(index, 8) * 35}ms` }}
             >
               <span className="service-avatar" style={{ '--avatar-hue': avatarHue(entry.name) }}>{initials(entry.name)}</span>
-              <span className="secret-main"><strong>{entry.name}</strong><small>{entry.username || 'No username'}</small></span>
-              <span className={`secret-meta ${filter === 'risk' ? `risk ${risk.tone}` : ''}`}>{filter === 'risk' ? <><AlertTriangle size={13} />{risk.shortReason}</> : <>{entry.favorite && <Star size={13} fill="currentColor" />}<i className={health.tone} />{formatLastUsed(entry)}</>}</span>
+              <span className="secret-main"><strong>{entry.name}</strong><small>{entry.type === 'passcode' ? 'Passcode' : entry.username || 'No username'}</small></span>
+              <span className={`secret-meta ${filter === 'risk' && risk ? `risk ${risk.tone}` : ''}`}>{filter === 'risk' && risk ? <><AlertTriangle size={13} />{risk.shortReason}</> : <>{entry.favorite && <Star size={13} fill="currentColor" />}{risk && <i className={risk.health.tone} />}{formatLastUsed(entry)}</>}</span>
               <ChevronRight className="row-chevron" size={17} />
             </button>
           )
@@ -284,13 +284,15 @@ function DetailPanel({ entry, passwordCounts, onCopy, clipboardState, onEdit, on
     return <aside className="detail-panel empty-detail"><span><KeyRound size={28} /></span><h3>Select a secret</h3><p>Its useful details will appear here, quietly and only when you need them.</p></aside>
   }
 
-  const risk = passwordRisk(entry, passwordCounts)
-  const health = risk.health
+  const isPasscode = entry.type === 'passcode'
+  const secretLabel = isPasscode ? 'Passcode' : 'Password'
+  const risk = isPasscode ? null : passwordRisk(entry, passwordCounts)
+  const health = risk?.health
   const passwordChangedAt = entry.passwordChangedAt || entry.updatedAt || entry.createdAt
   const url = safeHttpUrl(entry.url)
   return (
     <aside className={`detail-panel detail-enter ${mobileOpen ? 'mobile-open' : ''}`} aria-label={`${entry.name} details`} role={mobileOpen ? 'dialog' : undefined} aria-modal={mobileOpen || undefined}>
-      <div className="detail-topline"><span className={`health-label ${risk.tone}`}><i /> {risk.atRisk ? 'Password at risk' : `${health.label} password`}</span><div><button type="button" className="icon-button mobile-detail-close" onClick={onMobileClose} aria-label="Close secret details"><X size={17} /></button><button type="button" className="icon-button" onClick={() => onEdit(entry)} aria-label={`Edit ${entry.name}`}><Edit3 size={17} /></button></div></div>
+      <div className="detail-topline"><span className={`health-label ${risk?.tone || ''}`}><i /> {risk ? (risk.atRisk ? 'Password at risk' : `${health.label} password`) : 'Passcode'}</span><div><button type="button" className="icon-button mobile-detail-close" onClick={onMobileClose} aria-label="Close secret details"><X size={17} /></button><button type="button" className="icon-button" onClick={() => onEdit(entry)} aria-label={`Edit ${entry.name}`}><Edit3 size={17} /></button></div></div>
       <div className="detail-identity">
         <span className="large-avatar" style={{ '--avatar-hue': avatarHue(entry.name) }}>{initials(entry.name)}</span>
         <div><h2>{entry.name}</h2>{url ? <a href={url} target="_blank" rel="noreferrer">{new URL(url).hostname.replace(/^www\./, '')}<ExternalLink size={13} /></a> : <span>No website saved</span>}</div>
@@ -303,16 +305,18 @@ function DetailPanel({ entry, passwordCounts, onCopy, clipboardState, onEdit, on
         <div className="field-value"><span>{entry.username || '—'}</span>{entry.username && <button type="button" onClick={() => onCopy('Username', entry.username)} aria-label="Copy username"><Copy size={16} /></button>}</div>
       </div>
       <div className="field-block password-field">
-        <label>Password <span className={`strength-mini ${health.tone}`}>{health.value}%</span></label>
-        <div className="field-value"><span className={revealed ? 'revealed-password' : 'masked-password'} aria-label={revealed ? entry.password : 'Password hidden'}>{revealed ? entry.password : '••••••••••••••••'}</span><div><button type="button" onClick={() => setRevealed(!revealed)} aria-label={revealed ? 'Hide password' : 'Reveal password'} aria-pressed={revealed}>{revealed ? <EyeOff size={17} /> : <Eye size={17} />}</button><button className="copy-primary" type="button" onClick={() => onCopy('Password', entry.password)} aria-label="Copy password">{clipboardState?.label === 'Password' ? <><Check size={15} /> {clipboardState.remaining}s</> : <><Copy size={15} /> Copy</>}</button></div></div>
-        <div className="strength-line"><i style={{ width: `${health.value}%` }} className={health.tone} /></div>
-        <p className="guess-estimate">{health.label} · about {health.entropyBits} bits of local estimated guess resistance</p>
-        {risk.atRisk && <div className={`password-risk-note ${risk.tone}`}><AlertTriangle size={15} /><span>{risk.reason}</span></div>}
+        <label>{secretLabel} {health && <span className={`strength-mini ${health.tone}`}>{health.value}%</span>}</label>
+        <div className="field-value"><span className={revealed ? 'revealed-password' : 'masked-password'} aria-label={revealed ? entry.password : `${secretLabel} hidden`}>{revealed ? entry.password : '••••••••••••••••'}</span><div><button type="button" onClick={() => setRevealed(!revealed)} aria-label={`${revealed ? 'Hide' : 'Reveal'} ${secretLabel.toLowerCase()}`} aria-pressed={revealed}>{revealed ? <EyeOff size={17} /> : <Eye size={17} />}</button><button className="copy-primary" type="button" onClick={() => onCopy(secretLabel, entry.password)} aria-label={`Copy ${secretLabel.toLowerCase()}`}>{clipboardState?.label === secretLabel ? <><Check size={15} /> {clipboardState.remaining}s</> : <><Copy size={15} /> Copy</>}</button></div></div>
+        {health && <>
+          <div className="strength-line"><i style={{ width: `${health.value}%` }} className={health.tone} /></div>
+          <p className="guess-estimate">{health.label} · about {health.entropyBits} bits of local estimated guess resistance</p>
+          {risk.atRisk && <div className={`password-risk-note ${risk.tone}`}><AlertTriangle size={15} /><span>{risk.reason}</span></div>}
+        </>}
       </div>
       {entry.notes && <div className="field-block notes-field"><label>Private note</label><p>{entry.notes}</p></div>}
-      {entry.passwordHistory?.length > 0 && <div className="field-block history-field"><div className="history-heading"><label>Password history · {entry.passwordHistory.length}</label><div><button type="button" onClick={() => setHistoryRevealed((current) => !current)}>{historyRevealed ? 'Hide' : 'Reveal'}</button><button type="button" onClick={() => onClearHistory(entry)}>Delete history</button></div></div>{entry.passwordHistory.map((item) => <div className="history-row" key={`${item.changedAt}-${item.password.length}`}><span>{formatUpdated(item.changedAt)}</span><code>{historyRevealed ? item.password : '••••••••••••'}</code>{historyRevealed && <button type="button" onClick={() => onCopy('Previous password', item.password)} aria-label="Copy previous password"><Copy size={14} /></button>}</div>)}</div>}
+      {entry.passwordHistory?.length > 0 && <div className="field-block history-field"><div className="history-heading"><label>{isPasscode ? 'Secret' : 'Password'} history · {entry.passwordHistory.length}</label><div><button type="button" onClick={() => setHistoryRevealed((current) => !current)}>{historyRevealed ? 'Hide' : 'Reveal'}</button><button type="button" onClick={() => onClearHistory(entry)}>Delete history</button></div></div>{entry.passwordHistory.map((item) => <div className="history-row" key={`${item.changedAt}-${item.password.length}`}><span>{formatUpdated(item.changedAt)}</span><code>{historyRevealed ? item.password : '••••••••••••'}</code>{historyRevealed && <button type="button" onClick={() => onCopy(isPasscode ? 'Previous value' : 'Previous password', item.password)} aria-label={isPasscode ? 'Copy previous value' : 'Copy previous password'}><Copy size={14} /></button>}</div>)}</div>}
       <div className="tag-row">{(entry.tags || []).map((tag) => <span key={tag}>#{tag}</span>)}<span>{entry.collection || 'Unsorted'}</span></div>
-      <div className="detail-footer"><div><span>Password changed</span><strong>{passwordChangedAt ? formatUpdated(passwordChangedAt) : 'Unknown'}</strong></div><div><span>Created</span><strong>{new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric' }).format(new Date(entry.createdAt))}</strong></div><button type="button" onClick={() => onDelete(entry)}><Trash2 size={15} /> Delete</button></div>
+      <div className="detail-footer"><div><span>{secretLabel} changed</span><strong>{passwordChangedAt ? formatUpdated(passwordChangedAt) : 'Unknown'}</strong></div><div><span>Created</span><strong>{new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric' }).format(new Date(entry.createdAt))}</strong></div><button type="button" onClick={() => onDelete(entry)}><Trash2 size={15} /> Delete</button></div>
     </aside>
   )
 }
@@ -408,7 +412,7 @@ function SecurityView({ entries, onBackToVault }) {
       || a.risk.health.value - b.risk.health.value)
   const reusedCount = risks.filter(({ risk }) => risk.reused).length
   const weakCount = risks.filter(({ risk }) => risk.lowStrength && !risk.reused).length
-  const healthyCount = entries.length - risks.length
+  const healthyCount = entries.filter((entry) => entry.type !== 'passcode').length - risks.length
   const score = vaultHealthScore(entries, passwordCounts)
   return (
     <main className="security-view page-enter">
@@ -733,6 +737,8 @@ function EntryEditor({ entry, onClose, onSave, onCopy }) {
   const [generatorError, setGeneratorError] = useState('')
   const [saving, setSaving] = useState(false)
   const isEdit = Boolean(entry?.id)
+  const isPasscode = form.type === 'passcode'
+  const secretLabel = isPasscode ? 'Passcode' : 'Password'
   const update = (field, value) => setForm((current) => ({ ...current, [field]: value }))
   const updateGenerator = (field, value) => setGenerator((current) => ({ ...current, [field]: value }))
 
@@ -767,11 +773,37 @@ function EntryEditor({ entry, onClose, onSave, onCopy }) {
         <header><div><p className="eyebrow">{isEdit ? 'Edit secret' : 'Fresh secret'}</p><h2>{isEdit ? 'Tidy up the details.' : 'Put something away.'}</h2></div><button type="button" className="icon-button" onClick={closeIfIdle} aria-label="Close" disabled={saving}><X size={19} /></button></header>
         <div className="editor-body">
           <label className="input-field"><span>Name <b>Required</b></span><input autoFocus value={form.name} onChange={(event) => update('name', event.target.value)} placeholder="e.g. Are.na" required /></label>
+          <label className="input-field">
+            <span>Secret type</span>
+            <select value={isPasscode ? 'passcode' : 'password'} onChange={(event) => {
+              update('type', event.target.value)
+              setShowPassword(false)
+            }}>
+              <option value="password">Password</option>
+              <option value="passcode">Passcode</option>
+            </select>
+          </label>
           <label className="input-field"><span>Username or email</span><input value={form.username} onChange={(event) => update('username', event.target.value)} placeholder="name@example.com" autoComplete="off" /></label>
           <div className="secret-value-block">
-            <label className="input-field" htmlFor="entry-secret"><span>Password <b>Required</b></span></label>
-            <div className="secret-value-input"><input id="entry-secret" name="password" type={showPassword ? 'text' : 'password'} value={form.password} onChange={(event) => update('password', event.target.value)} placeholder="Add or generate a password" autoComplete="new-password" required /><button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <EyeOff size={19} /> : <Eye size={19} />}</button></div>
-            <div className="generator-panel">
+            <label className="input-field" htmlFor="entry-secret"><span>{secretLabel} <b>Required</b></span></label>
+            <div className="secret-value-input">
+              <input
+                id="entry-secret"
+                type={showPassword ? 'text' : 'password'}
+                value={form.password}
+                onChange={(event) => update('password', event.target.value)}
+                placeholder={isPasscode ? 'Enter a numeric code' : 'Add or generate a password'}
+                autoComplete={isPasscode ? 'off' : 'new-password'}
+                inputMode={isPasscode ? 'numeric' : undefined}
+                pattern={isPasscode ? '[0-9]+' : undefined}
+                title={isPasscode ? 'Use digits 0 through 9' : undefined}
+                required
+              />
+              <button type="button" onClick={() => setShowPassword((shown) => !shown)} aria-label={`${showPassword ? 'Hide' : 'Show'} ${secretLabel.toLowerCase()}`}>
+                {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
+              </button>
+            </div>
+            {!isPasscode && <div className="generator-panel">
               <div className="generator-top"><WandSparkles size={17} /><strong>Hush Generator</strong><select value={generator.mode} onChange={(event) => updateGenerator('mode', event.target.value)}><option value="password">Password</option><option value="passphrase">Passphrase</option></select></div>
               {generator.mode === 'password' ? <>
                 <label className="generator-range"><span>Length</span><input type="range" min="12" max="64" value={generator.length} onChange={(event) => updateGenerator('length', Number(event.target.value))} /><b>{generator.length}</b></label>
@@ -780,7 +812,7 @@ function EntryEditor({ entry, onClose, onSave, onCopy }) {
               </> : <label className="generator-range"><span>Words</span><input type="range" min="5" max="12" value={generator.words} onChange={(event) => updateGenerator('words', Number(event.target.value))} /><b>{generator.words}</b></label>}
               <div className="generator-actions"><button type="button" onClick={regenerate}><Zap size={15} /> {form.password ? 'Regenerate' : 'Generate'}</button>{form.password && <button type="button" onClick={() => onCopy('Generated password', form.password)}><Copy size={15} /> Copy</button>}<span className={`strength-mini ${passwordHealth({ password: form.password }, new Map()).tone}`}>{form.password ? `${passwordHealth({ password: form.password }, new Map()).label} · ${passwordHealth({ password: form.password }, new Map()).value}%` : 'Local only'}</span></div>
               {generatorError && <p className="generator-error" role="alert">{generatorError}</p>}
-            </div>
+            </div>}
           </div>
           <label className="input-field"><span>Website</span><input value={form.url} onChange={(event) => update('url', event.target.value)} placeholder="https://example.com" inputMode="url" /></label>
           <div className="editor-pair"><label className="input-field"><span>Collection</span><select value={form.collection} onChange={(event) => update('collection', event.target.value)}><option>Personal</option><option>Work</option><option>Finance</option><option>Home</option><option>Travel</option><option>Imported</option></select></label><label className="favorite-check"><input type="checkbox" checked={form.favorite} onChange={(event) => update('favorite', event.target.checked)} /><span><Star size={17} fill={form.favorite ? 'currentColor' : 'none'} /></span><strong>Favorite</strong></label></div>

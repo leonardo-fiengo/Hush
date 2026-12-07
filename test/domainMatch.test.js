@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { describePageUrl, matchCredentialToPage } from '../extension/src/domainMatch.js'
+import { credentialsForPage, describePageUrl, matchCredentialToPage } from '../extension/src/domainMatch.js'
 
 const paypal = { id: 'paypal', url: 'https://paypal.com', username: 'you' }
 
@@ -73,4 +73,10 @@ test('blocks HTTP downgrade and keeps IDN and special-use matches manual or unav
   assert.equal(local.fillable, true)
   assert.equal(local.autoFillSafe, false)
   assert.equal(local.requiresConfirmation, true)
+})
+
+test('keeps vault passcodes out of login candidates even for an exact HTTPS match', () => {
+  const passcode = { ...paypal, id: 'keypad', type: 'passcode', password: '0012' }
+  const matches = credentialsForPage([passcode, paypal], 'https://paypal.com/login')
+  assert.deepEqual(matches.map(({ entry }) => entry.id), ['paypal'])
 })

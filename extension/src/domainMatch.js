@@ -54,6 +54,7 @@ export function describePageUrl(value) {
 }
 
 export function matchCredentialToPage(entry, pageUrl) {
+  if (entry?.type === 'passcode') return { match: false, reason: 'Saved passcodes are available in the vault.' }
   if (!entry?.url) return { match: false, reason: 'Credential has no saved website.' }
   let saved
   let page

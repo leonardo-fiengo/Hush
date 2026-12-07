@@ -445,7 +445,7 @@ async function sendCredentialToPage(context, page, candidate, mode) {
 function pendingCaptureMutation(active, pending, now = new Date().toISOString()) {
   const historyLimit = sessionPreferences(active).passwordHistoryLimit
   if (pending.operation === 'update') {
-    const previousEntry = pending.credentialId && active.payload.items.find((entry) => entry.id === pending.credentialId)
+    const previousEntry = pending.credentialId && active.payload.items.find((entry) => entry.id === pending.credentialId && entry.type !== 'passcode')
     if (!previousEntry) throw new Error('Hush could not identify the existing credential, so it did not overwrite anything.')
     const updatedEntry = {
       ...previousEntry,

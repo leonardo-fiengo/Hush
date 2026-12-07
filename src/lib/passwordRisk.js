@@ -194,7 +194,7 @@ export function countPasswords(entries) {
   const counts = new Map()
   entries.forEach((entry) => {
     const password = entry.password || ''
-    if (password) counts.set(password, (counts.get(password) || 0) + 1)
+    if (entry.type !== 'passcode' && password) counts.set(password, (counts.get(password) || 0) + 1)
   })
   return counts
 }
@@ -245,7 +245,7 @@ export function passwordRisk(entry, passwordCounts, now = Date.now()) {
   const reused = health.flags?.includes('reused') || false
   const riskFlags = new Set(['common', 'context', 'sequence', 'repeat', 'repeated-word', 'dictionary', 'name', 'leet', 'word-number', 'short'])
   const predictable = health.flags?.some((flag) => riskFlags.has(flag)) || false
-  const atRisk = lowStrength || reused || predictable
+  const atRisk = entry.type !== 'passcode' && (lowStrength || reused || predictable)
   const [reason, shortReason] = atRisk
     ? primaryReason(health)
     : ['No current risk flags', `${health.value}% strength`]
@@ -264,13 +264,14 @@ export function passwordRisk(entry, passwordCounts, now = Date.now()) {
 }
 
 export function vaultHealthScore(entries, passwordCounts = countPasswords(entries)) {
-  if (!entries.length) return 100
-  const scores = entries.map((entry) => passwordHealth(entry, passwordCounts).value).sort((a, b) => a - b)
+  const scores = entries.filter((entry) => entry.type !== 'passcode')
+    .map((entry) => passwordHealth(entry, passwordCounts).value).sort((a, b) => a - b)
+  if (!scores.length) return 100
   const average = scores.reduce((total, value) => total + value, 0) / scores.length
   const worstCount = Math.max(1, Math.ceil(scores.length * 0.1))
   const worstAverage = scores.slice(0, worstCount).reduce((total, value) => total + value, 0) / worstCount
   let score = Math.round(average * 0.7 + worstAverage * 0.3)
-  if (entries.some((entry) => passwordHealth(entry, passwordCounts).flags?.includes('reused'))) score = Math.min(score, 79)
+  if (entries.some((entry) => entry.type !== 'passcode' && (passwordCounts.get(entry.password) || 0) > 1)) score = Math.min(score, 79)
   return Math.max(0, Math.min(100, score))
 }
 
