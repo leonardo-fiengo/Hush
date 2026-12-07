@@ -865,38 +865,56 @@ function RestoreDialog({ file, replacing, onClose, onConfirm, busy }) {
 }
 
 function Onboarding({ onClose, onCreate, onLink, busy, sampleCount }) {
-  const dialogRef = useDialogFocus(onClose)
+  const dialogRef = useDialogFocus(busy ? undefined : onClose)
   const [mode, setMode] = useState('welcome')
-  const [password, setPassword] = useState('')
-  const [confirm, setConfirm] = useState('')
   const [keepSamples, setKeepSamples] = useState(true)
-  const [error, setError] = useState('')
-  const masterHealth = useMemo(() => masterPasswordHealth(password), [password])
-  const ready = masterHealth.acceptable && password === confirm
+  const [issue, setIssue] = useState(null)
+  const [masterHealth, setMasterHealth] = useState(null)
+  const canEncrypt = window.isSecureContext && Boolean(globalThis.crypto?.subtle)
 
-  async function submit(event) {
-    event.preventDefault()
-    if (!masterHealth.acceptable) return setError('Use a stronger master password—at least 14 characters and avoid common words, obvious sequences, repeated patterns, or dates.')
-    if (password !== confirm) return setError('Those passwords do not match yet.')
-    setError('')
-    try {
-      await onCreate(password, keepSamples)
-    } catch (createError) {
-      setError(createError.message || 'This browser could not create the encrypted vault.')
+  function updatePasswordFeedback(event) {
+    setIssue(null)
+    if (event.target.id === 'new-master-password') {
+      setMasterHealth(event.target.value ? masterPasswordHealth(event.target.value) : null)
     }
   }
 
-  const masterLabel = !password
+  async function submit(event) {
+    event.preventDefault()
+    if (busy || !canEncrypt) return
+    const fields = event.currentTarget.elements
+    const passwordInput = fields.namedItem('new-master-password')
+    const confirmationInput = fields.namedItem('confirm-master-password')
+    const password = passwordInput.value
+    const health = masterPasswordHealth(password)
+    setMasterHealth(password ? health : null)
+
+    if (!health.acceptable) {
+      setIssue({ field: 'password', message: password.length >= 14
+        ? 'This password is too predictable. Try four or more unrelated words.'
+        : 'Enter a master password with at least 14 characters.' })
+      passwordInput.focus()
+      return
+    }
+    if (password !== confirmationInput.value) {
+      setIssue({ field: 'confirmation', message: 'Enter the same master password in both fields.' })
+      confirmationInput.focus()
+      return
+    }
+
+    setIssue(null)
+    try {
+      await onCreate(password, keepSamples)
+    } catch (error) {
+      setIssue({ message: error.message || 'This browser could not create the encrypted vault.' })
+    }
+  }
+
+  const masterLabel = !masterHealth
     ? 'Start with a long passphrase'
-    : password.length < 14
-      ? 'Keep going'
-      : !masterHealth.acceptable
-        ? 'Too predictable'
-        : masterHealth.value < 80
-          ? 'Good'
-          : masterHealth.value < 95
-            ? 'Strong'
-            : 'Excellent'
+    : masterHealth.acceptable
+      ? masterHealth.label
+      : 'Use a longer or less predictable passphrase'
 
   return (
     <div className="onboarding-backdrop">
@@ -908,21 +926,22 @@ function Onboarding({ onClose, onCreate, onLink, busy, sampleCount }) {
             <h1 id="onboarding-title">A quieter place for<br /><em>the important things.</em></h1>
             <p>Explore a polished sample vault, or protect it now with a master password. Your encrypted vault stays inside this browser.</p>
             <div className="promise-list"><span><ShieldCheck size={18} /><strong>AES-256-GCM encryption</strong></span><span><HardDrive size={18} /><strong>No account. No upload.</strong></span><span><Sparkles size={18} /><strong>Import any CSV your way</strong></span></div>
-            <div className="onboarding-actions"><button type="button" className="primary-button" onClick={() => setMode('create')}>Create encrypted vault <ArrowRight size={17} /></button><button type="button" className="secondary-button" onClick={onLink}><Link2 size={16} /> Link my other device</button><button type="button" className="text-button" onClick={onClose}>Explore sample</button></div>
+            {!canEncrypt && <p className="inline-error" role="status">To create a vault, open Hush over HTTPS or use localhost on this computer.</p>}
+            <div className="onboarding-actions"><button type="button" className="primary-button" disabled={!canEncrypt} onClick={() => { setIssue(null); setMasterHealth(null); setMode('create') }}>Create encrypted vault <ArrowRight size={17} /></button><button type="button" className="secondary-button" onClick={onLink}><Link2 size={16} /> Link my other device</button><button type="button" className="text-button" onClick={onClose}>Explore sample</button></div>
           </div>
         ) : (
-          <form className="onboarding-copy create-form" onSubmit={submit}>
-            <button type="button" className="form-back" onClick={() => setMode('welcome')}>← Back</button>
+          <form className="onboarding-copy create-form" onSubmit={submit} onInput={updatePasswordFeedback}>
+            <button type="button" className="form-back" disabled={busy} onClick={() => setMode('welcome')}>← Back</button>
             <p className="eyebrow"><LockKeyhole size={14} /> Create your vault</p>
             <h1 id="onboarding-title">Choose the one key<br /><em>only you will know.</em></h1>
             <p>Use a long memorable passphrase. Hush will create a one-time recovery key for you to save offline.</p>
-            <label className="input-field"><span>Master password</span><input id="new-master-password" autoFocus type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" placeholder="A long, memorable phrase" aria-describedby="password-guidance password-strength" aria-invalid={Boolean(error && !masterHealth.acceptable)} /></label>
-            <div className="password-meter" id="password-strength" aria-live="polite"><i style={{ width: `${masterHealth.value}%` }} /><span>{masterLabel}</span></div>
-            <p id="password-guidance" className="visually-hidden">Use at least 14 characters and avoid predictable words, sequences, repeated patterns, and dates. A longer memorable passphrase is recommended.</p>
-            <label className="input-field"><span>Confirm password</span><input type="password" value={confirm} onChange={(event) => setConfirm(event.target.value)} autoComplete="new-password" placeholder="Type it once more" aria-describedby={(error || (confirm && password !== confirm)) ? 'create-password-error' : undefined} aria-invalid={Boolean(confirm && password !== confirm)} /></label>
+            <label className="input-field"><span>Master password</span><input id="new-master-password" autoFocus type="password" autoComplete="new-password" readOnly={busy} aria-describedby={issue?.field === 'password' ? 'password-guidance create-password-error' : 'password-guidance'} aria-invalid={issue?.field === 'password'} /></label>
+            <p id="password-guidance">Use at least 14 characters. Four or more unrelated words work well.</p>
+            <div className="password-meter" id="password-strength" aria-live="polite"><i style={{ width: `${masterHealth?.value ?? 0}%` }} /><span>{masterLabel}</span></div>
+            <label className="input-field"><span>Confirm master password</span><input id="confirm-master-password" type="password" autoComplete="new-password" readOnly={busy} aria-describedby={issue?.field === 'confirmation' ? 'create-password-error' : undefined} aria-invalid={issue?.field === 'confirmation'} /></label>
             {sampleCount > 0 && <label className="keep-samples"><input type="checkbox" checked={keepSamples} onChange={(event) => setKeepSamples(event.target.checked)} /><span><Check size={13} /></span><div><strong>Keep {sampleCount} sample {sampleCount === 1 ? 'item' : 'items'}</strong><small>Your own demo additions are kept either way.</small></div></label>}
-            {(error || (confirm && password !== confirm)) && <p className="inline-error" id="create-password-error" role="alert"><AlertTriangle size={15} /> {error || 'Those passwords do not match yet.'}</p>}
-            <button type="submit" className="primary-button full-button" disabled={!ready || busy}>{busy ? 'Encrypting locally…' : 'Create my vault'} <LockKeyhole size={17} /></button>
+            {issue && <p className="inline-error" id="create-password-error" role="alert"><AlertTriangle size={15} /> {issue.message}</p>}
+            <button type="submit" className="primary-button full-button" disabled={busy}>{busy ? 'Encrypting locally...' : 'Create my vault'} <LockKeyhole size={17} /></button>
           </form>
         )}
       </section>
