@@ -531,6 +531,29 @@ export async function changeMasterPasswordEnvelope(envelope, oldPassword, newPas
   }
 }
 
+export async function renewRecoveryKeyEnvelope(envelope, password) {
+  validateCurrentEnvelope(envelope)
+  let rawDataKey
+  try {
+    rawDataKey = await unwrapDataKey(password, envelope).catch(() => {
+      throw new Error('Check your current master password and try again.')
+    })
+    const dataKey = await importDataKey(rawDataKey)
+    const payload = await openVaultWithDataKey(dataKey, envelope)
+    const { recovery, recoveryKey } = await createRecoveryWrap(rawDataKey, envelope)
+    const nextEnvelope = {
+      ...envelope,
+      revision: envelope.revision + 1,
+      sync: syncMetadata(),
+      recovery,
+    }
+    nextEnvelope.integrity = await createIntegrityRecord(dataKey, nextEnvelope)
+    return { dataKey, envelope: nextEnvelope, payload, recoveryKey }
+  } finally {
+    rawDataKey?.fill(0)
+  }
+}
+
 export async function recoverAndRewrapVaultEnvelope(envelope, recoveryKey, newPassword, options = {}) {
   validateCurrentEnvelope(envelope)
   let rawDataKey

@@ -8,6 +8,7 @@ import {
   persistVault,
   readStoredVault,
   recoverVault,
+  renewRecoveryKey,
   restoreVaultArchive,
   unlockVault,
   unlockVaultEnvelope,
@@ -192,4 +193,25 @@ test('migrates a legacy PBKDF2 vault after a successful authenticated unlock', a
   assert.equal(opened.envelope.kdf.name, 'Argon2id')
   assert.equal(opened.payload.items[0].password, 'preserved')
   await assert.rejects(unlockVaultEnvelope('wrong', legacy), /Couldn’t unlock/)
+})
+
+test('adds and replaces recovery keys after migration without changing credential ciphertext', async () => {
+  const password = 'Legacy Granite Harbor Lantern 82'
+  const legacy = await createLegacyEnvelope(password, { schemaVersion: 1, items: [{ id: 'legacy', password: 'preserved' }] })
+  await deleteStoredVault()
+  try {
+    await restoreVaultArchive(legacy)
+    const { envelope } = await unlockVault(password)
+    assert.equal(Boolean(envelope.recovery), false)
+    await assert.rejects(renewRecoveryKey('wrong', envelope), /current master password/)
+    assert.equal((await readStoredVault()).revision, envelope.revision)
+    const created = await renewRecoveryKey(password, envelope)
+    const replaced = await renewRecoveryKey(password, created.envelope)
+    assert.notEqual(replaced.recoveryKey, created.recoveryKey)
+    assert.deepEqual(replaced.envelope.payload.ciphertext, envelope.payload.ciphertext)
+    await assert.rejects(recoverVault(created.recoveryKey, password))
+    assert.equal((await recoverVault(replaced.recoveryKey, password)).payload.items[0].password, 'preserved')
+  } finally {
+    await deleteStoredVault()
+  }
 })

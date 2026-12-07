@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseDelimitedText, parseRowRanges, mapImportRows, safeHttpUrl } from '../src/lib/importer.js'
+import { parseDelimitedText, parseRowRanges, mapImportRows, safeHttpUrl, suggestMappings } from '../src/lib/importer.js'
 
 test('parses discontinuous row ranges in original order', () => {
   const result = parseRowRanges('1-10, 14-17, 19-29', 40)
@@ -41,4 +41,20 @@ test('normalizes host-and-port URLs while rejecting dangerous schemes', () => {
   assert.equal(safeHttpUrl('localhost:3000'), 'https://localhost:3000/')
   assert.equal(safeHttpUrl('javascript:alert(1)'), '')
   assert.equal(safeHttpUrl('ftp://example.com/file'), '')
+})
+
+test('maps Chrome and Edge password exports with or without a name column', () => {
+  const fixtures = [
+    ['name,url,username,password,note\nExample,https://example.com/login,me," secret ","a, note"', 'Example', 'a, note'],
+    ['url,username,password\nhttps://example.com/login,me," secret "', 'example.com', ''],
+  ]
+  for (const [csv, name, notes] of fixtures) {
+    const { rows: [headers, ...data] } = parseDelimitedText(csv)
+    const [item] = mapImportRows(data, suggestMappings(headers), [0])
+    assert.equal(item.valid, true)
+    assert.equal(item.name, name)
+    assert.equal(item.username, 'me')
+    assert.equal(item.password, ' secret ')
+    assert.equal(item.notes, notes)
+  }
 })

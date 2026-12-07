@@ -11,6 +11,7 @@ import {
   openVaultWithDataKey,
   persistVaultEnvelope,
   recoverAndRewrapVaultEnvelope,
+  renewRecoveryKeyEnvelope,
 } from './vaultCryptoCore.js'
 
 const DB_NAME = 'hush-encrypted-vault'
@@ -50,7 +51,7 @@ async function transact(mode, operation) {
   })
 }
 
-async function replaceStoredVault(expectedRevision, nextEnvelope) {
+async function replaceStoredVault(expectedEnvelope, nextEnvelope) {
   const database = await openDatabase()
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, 'readwrite')
@@ -58,8 +59,10 @@ async function replaceStoredVault(expectedRevision, nextEnvelope) {
     const request = store.get(RECORD_KEY)
     let conflict = false
     request.onsuccess = () => {
-      const currentRevision = request.result?.revision || 0
-      if (currentRevision !== expectedRevision) {
+      const current = request.result
+      if (!current || (current.revision || 0) !== (expectedEnvelope.revision || 0)
+        || current.vaultId !== expectedEnvelope.vaultId
+        || current.sync?.changeId !== expectedEnvelope.sync?.changeId) {
         conflict = true
         transaction.abort()
         return
@@ -103,13 +106,13 @@ export async function unlockVaultEnvelope(password, envelope) {
 export async function unlockVault(password) {
   const stored = await readStoredVault()
   const opened = await unlockVaultEnvelope(password, stored)
-  if (opened.migrated) await replaceStoredVault(stored.revision || 0, opened.envelope)
+  if (opened.migrated) await replaceStoredVault(stored, opened.envelope)
   return opened
 }
 
 export async function persistVault(dataKey, envelope, payload) {
   const nextEnvelope = await persistVaultEnvelope(dataKey, envelope, payload)
-  await replaceStoredVault(envelope.revision || 0, nextEnvelope)
+  await replaceStoredVault(envelope, nextEnvelope)
   return nextEnvelope
 }
 
@@ -125,15 +128,21 @@ export async function openVaultEnvelope(dataKey, envelope) {
 export async function changeMasterPassword(oldPassword, newPassword, envelope = null) {
   const stored = envelope || await readStoredVault()
   const changed = await changeMasterPasswordEnvelope(stored, oldPassword, newPassword)
-  await replaceStoredVault(stored.revision || 0, changed.envelope)
+  await replaceStoredVault(stored, changed.envelope)
   return changed
 }
 
 export async function recoverVault(recoveryKey, newPassword, envelope = null) {
   const stored = envelope || await readStoredVault()
   const recovered = await recoverAndRewrapVaultEnvelope(stored, recoveryKey, newPassword)
-  await replaceStoredVault(stored.revision || 0, recovered.envelope)
+  await replaceStoredVault(stored, recovered.envelope)
   return recovered
+}
+
+export async function renewRecoveryKey(password, envelope) {
+  const renewed = await renewRecoveryKeyEnvelope(envelope, password)
+  await replaceStoredVault(envelope, renewed.envelope)
+  return renewed
 }
 
 export async function installTransferredVault(envelope) {
@@ -141,16 +150,16 @@ export async function installTransferredVault(envelope) {
   await transact('readwrite', (store) => store.add(envelope, RECORD_KEY))
 }
 
-export async function applyTransferredVault(expectedRevision, envelope) {
+export async function applyTransferredVault(currentEnvelope, envelope) {
   if (envelope?.format !== CURRENT_FORMAT) throw new Error('Unsupported or missing vault.')
-  await replaceStoredVault(expectedRevision, envelope)
+  await replaceStoredVault(currentEnvelope, envelope)
 }
 
 export async function restoreVaultArchive(envelope, { replace = false } = {}) {
   if (![CURRENT_FORMAT, LEGACY_FORMAT].includes(envelope?.format)) throw new Error('Unsupported or missing vault.')
   const current = await readStoredVault()
   if (current && !replace) throw new Error('A local vault already exists. Confirm replacement before restoring.')
-  if (current) await replaceStoredVault(current.revision || 0, envelope)
+  if (current) await replaceStoredVault(current, envelope)
   else await transact('readwrite', (store) => store.add(envelope, RECORD_KEY))
   return envelope
 }

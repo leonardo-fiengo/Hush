@@ -29,6 +29,7 @@ export const EXTENSION_ACTIONS = new Set([
   'apply-envelope',
   'change-master-password',
   'recover-vault',
+  'renew-recovery-key',
   'delete-vault',
   'update-settings',
   'page-summary',

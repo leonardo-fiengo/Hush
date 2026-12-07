@@ -35,7 +35,7 @@ New v2 vaults receive a random 256-bit recovery key. HKDF-SHA-256 derives a reco
 
 Recovery authenticates the envelope and payload, derives a new Argon2id KEK from a replacement master password, and immediately replaces the old master-password wrap.
 
-Legacy PBKDF2 v1 vaults migrate only after a successful authenticated unlock. They retain no recovery wrap until a future explicit recovery-key rotation flow is completed.
+Legacy PBKDF2 v1 vaults migrate only after a successful authenticated unlock. They retain no recovery wrap until the user creates one in Settings. Creating or replacing a recovery key requires the current master password and updates the recovery wrap and authenticated metadata. Older backups still carry their original wrap. The underlying data key is unchanged, so replacing a recovery key does not revoke access granted by an older backup and its key.
 
 ## Envelope v2
 
@@ -56,7 +56,7 @@ Every AES-GCM operation uses a fresh 12-byte CSPRNG nonce and a 128-bit authenti
 
 ## Persistence and rollback handling
 
-The fallback web vault uses one atomic IndexedDB object-store transaction and compare-and-swap revision checks. The authoritative extension writes a complete serialized encrypted envelope through `chrome.storage.local`. Failed authentication or migration occurs before replacement. Records inside the encrypted payload have IDs, revisions, creation/update/password-change timestamps, and an encryption version.
+The fallback web vault uses one atomic IndexedDB object-store transaction and compare-and-swap revision checks. The authoritative extension processes vault and session operations in one worker queue and writes a complete serialized encrypted envelope through `chrome.storage.local`. Revision checks and writes run in the same queued operation. Failed authentication or migration occurs before replacement. Records inside the encrypted payload have IDs, revisions, creation/update/password-change timestamps, and an encryption version.
 
 Multi-device envelopes use revision ordering and deterministic change IDs for concurrent ties. This detects local stale writes and corruption; a future hostile cloud server additionally needs a device-authenticated monotonic log to prevent replay of an older, otherwise valid envelope.
 
@@ -88,7 +88,7 @@ Focus automatically requests safe summaries. Manual fill remains available for e
 
 Registration and password-change values remain pending as short-lived DEK-encrypted session records. A generated password is encrypted into an unsubmitted record atomically when requested, so worker sleep cannot lose it; that record is not eligible for a prompt until an observed submission promotes it to submitted state. Field semantics use autocomplete tokens, labels, form association, ordering, and explicit generation intent. Confirmation mismatches and one-time-code fields fail closed. By default, the old credential remains untouched until a same-origin page presents success evidence and the user confirms Save or Update.
 
-An encrypted opt-in preference may instead update a changed login automatically, but only after explicit success evidence and only when the worker independently resolves one exact-host, HTTPS, fill-safe credential with no ambiguous form or account selection. Same-site, IDN, blocked, registration, password-change, and ambiguous captures stay confirm-first. Per-tab serialization prevents duplicate transition probes from committing twice. Before the commit, Hush creates a purpose-bound, DEK-encrypted session rollback tied to the exact resulting credential revision and password; the quiet Undo notice restores it only if no later edit has superseded that revision. The rollback expires after ten minutes and clears on lock, restart, tab closure, or cross-origin navigation.
+An encrypted opt-in preference may instead update a changed login automatically, but only after explicit success evidence and only when the worker independently resolves one exact-host, HTTPS, fill-safe credential with no ambiguous form or account selection. Same-site, IDN, blocked, registration, password-change, and ambiguous captures stay confirm-first. The worker queue prevents duplicate transition probes from committing twice and serializes them with manager edits. Before the commit, Hush creates a purpose-bound, DEK-encrypted session rollback tied to the exact resulting credential revision and password; the quiet Undo notice restores it only if no later edit has superseded that revision. The rollback expires after ten minutes and clears on lock, restart, tab closure, or cross-origin navigation.
 
 Multi-step login state stores a short-lived encrypted username or credential ID and is cleared on timeout, unrelated navigation, lock, browser restart, or completion. A service-worker restart can resume these records only while the trusted unlocked session still exists.
 

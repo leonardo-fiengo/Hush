@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "build": "vite build",
+    "build": "vite build --configLoader runner",
     "build:extension": "node scripts/build-extension.mjs",
     "benchmark:kdf": "node scripts/benchmark-kdf.mjs",
     "sbom": "npm sbom --sbom-format cyclonedx",

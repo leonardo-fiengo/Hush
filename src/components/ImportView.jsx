@@ -26,7 +26,7 @@ import {
 import { importSampleCsv } from '../data/sampleVault.js'
 
 const fields = [
-  { key: 'name', label: 'Name', hint: 'The service or account name', required: true },
+  { key: 'name', label: 'Name', hint: 'Uses the website hostname when left unmapped' },
   { key: 'username', label: 'Username', hint: 'Email or sign-in ID' },
   { key: 'password', label: 'Password', hint: 'Kept exactly as written', required: true },
   { key: 'url', label: 'Website', hint: 'A web address' },
@@ -55,7 +55,7 @@ function duplicateKeys(item) {
   return [host && `host:${host}|${user}`, name && `name:${name}|${user}`].filter(Boolean)
 }
 
-export default function ImportView({ entries, onImport, onDone, encrypted }) {
+export default function ImportView({ entries, onImport, onDone, onProtect, encrypted }) {
   const fileInputRef = useRef(null)
   const stageHeadingRef = useRef(null)
   const [step, setStep] = useState(0)
@@ -112,7 +112,7 @@ export default function ImportView({ entries, onImport, onDone, encrypted }) {
   const validRows = reviewedRows.filter((row) => row.valid && !(row.duplicate && duplicatePolicy === 'skip'))
   const invalidCount = reviewedRows.filter((row) => !row.valid).length
   const duplicateCount = reviewedRows.filter((row) => row.duplicate).length
-  const mappingComplete = Boolean(mapping.name && mapping.password && mapping.name !== mapping.password)
+  const mappingComplete = Boolean((mapping.name || mapping.url) && mapping.password)
 
   useEffect(() => {
     requestAnimationFrame(() => stageHeadingRef.current?.focus())
@@ -156,7 +156,7 @@ export default function ImportView({ entries, onImport, onDone, encrypted }) {
   }
 
   async function readFile(file) {
-    if (!file) return
+    if (!file || !encrypted) return
     if (file.size > 10 * 1024 * 1024) {
       setParseError('That file is over 10 MB. Split it into smaller exports first.')
       return
@@ -216,7 +216,7 @@ export default function ImportView({ entries, onImport, onDone, encrypted }) {
   }
 
   async function commitImport() {
-    if (!validRows.length) return
+    if (!validRows.length || busy) return
     setBusy(true)
     setCommitError('')
     const now = new Date().toISOString()
@@ -255,8 +255,8 @@ export default function ImportView({ entries, onImport, onDone, encrypted }) {
       <header className="page-heading import-heading">
         <div>
           <p className="eyebrow"><FileKey2 size={14} /> Local import studio</p>
-          <h1 id="import-title">Bring the useful parts.<br /><em>Leave the mess.</em></h1>
-          <p className="heading-copy">Map any spreadsheet your way, choose exact rows, then encrypt the result in one move.</p>
+          <h1 id="import-title">Import passwords</h1>
+          <p className="heading-copy">Bring in a password export from Chrome, Edge, or another password manager.</p>
         </div>
         <div className="local-only-note">
           <LockKeyhole size={18} />
@@ -287,7 +287,17 @@ export default function ImportView({ entries, onImport, onDone, encrypted }) {
         {step === 0 && (
           <div className="source-stage stage-enter">
             <h2 className="visually-hidden">Choose a CSV or TSV source file</h2>
-            <button
+            <div className="sample-import browser-import">
+              <div>
+                <FileSpreadsheet size={18} />
+                <span><strong>Chrome or Edge</strong> Export your passwords as CSV, then choose the file below. Hush matches standard columns automatically. Delete the CSV after checking the import.</span>
+              </div>
+              <nav aria-label="Browser export instructions">
+                <a className="text-button" href="https://support.google.com/chrome/answer/13068232" target="_blank" rel="noreferrer">Chrome instructions</a>
+                <a className="text-button" href="https://support.microsoft.com/en-us/edge/export-passwords-in-microsoft-edge" target="_blank" rel="noreferrer">Edge instructions</a>
+              </nav>
+            </div>
+            {encrypted ? <button
               ref={stageHeadingRef}
               className={`drop-zone ${dragging ? 'dragging' : ''}`}
               type="button"
@@ -305,14 +315,24 @@ export default function ImportView({ entries, onImport, onDone, encrypted }) {
               <strong>{dragging ? 'Drop it right here' : 'Drop a password export'}</strong>
               <span>CSV or TSV, up to 10 MB</span>
               <small>or click to choose a file</small>
-            </button>
+            </button> : (
+              <button ref={stageHeadingRef} className="drop-zone" type="button" onClick={onProtect}>
+                <span className="drop-icon"><LockKeyhole size={28} /></span>
+                <strong>Create a vault to import your passwords</strong>
+                <span>Try the sample below to preview the importer.</span>
+              </button>
+            )}
             <input
               ref={fileInputRef}
               className="visually-hidden"
               type="file"
               tabIndex="-1"
               accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"
-              onChange={(event) => readFile(event.target.files?.[0])}
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                event.target.value = ''
+                void readFile(file)
+              }}
             />
             <div className="sample-import">
               <div>
@@ -344,7 +364,7 @@ export default function ImportView({ entries, onImport, onDone, encrypted }) {
 
             <div className="mapping-layout">
               <div className="mapping-fields">
-                <div className="section-label"><span>01</span><div><h2 ref={stageHeadingRef} tabIndex="-1">Connect your columns</h2><small>Name and password are required.</small></div></div>
+                <div className="section-label"><span>01</span><div><h2 ref={stageHeadingRef} tabIndex="-1">Connect your columns</h2><small>Map Password and either Name or Website.</small></div></div>
                 {fields.map((field) => {
                   const usedValues = Object.entries(mapping).filter(([key]) => key !== field.key).map(([, value]) => value)
                   return (
@@ -380,7 +400,7 @@ export default function ImportView({ entries, onImport, onDone, encrypted }) {
                 {dataRows.length > 8 && <div className="table-fade">+ {dataRows.length - 8} more rows</div>}
               </div>
             </div>
-            {!mappingComplete && <p className="mapping-hint"><Info size={15} /> Map both a name and password column to continue.</p>}
+            {!mappingComplete && <p className="mapping-hint"><Info size={15} /> Map Password and either Name or Website to continue.</p>}
           </div>
         )}
 

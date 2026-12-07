@@ -1415,6 +1415,22 @@ h2 em {
   background: rgba(250, 249, 244, .5);
 }
 
+.browser-import {
+  margin: 0 0 13px;
+}
+
+.browser-import nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  flex-shrink: 0;
+}
+
+.browser-import .text-button {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .sample-import > div {
   display: flex;
   align-items: center;

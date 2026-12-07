@@ -5,3 +5,7 @@ sbom.cdx.json
 .edge-profile/
 qa-*.png
 *.log
+.vercel/
+.env
+.env.*
+!.env.example

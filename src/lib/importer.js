@@ -85,7 +85,7 @@ export function parseDelimitedText(input, requestedDelimiter = 'auto') {
   const rows = parseWithDelimiter(source, delimiter)
   if (!rows.length) throw new Error('No rows could be read from this file.')
 
-  const width = Math.max(...rows.map((row) => row.length))
+  const width = rows.reduce((max, row) => Math.max(max, row.length), 0)
   const normalizedRows = rows.map((row) => Array.from({ length: width }, (_, index) => row[index] ?? ''))
   return { rows: normalizedRows, delimiter, columnCount: width }
 }
@@ -155,18 +155,20 @@ export function mapImportRows(rows, mapping, selectedIndices) {
   return selectedIndices.map((sourceIndex) => {
     const source = rows[sourceIndex] || []
     const read = (field, preserve = false) => {
-      const column = Number(mapping[field])
+      const column = Number(mapping[field] === '' ? undefined : mapping[field])
       const value = Number.isInteger(column) ? String(source[column] ?? '') : ''
       return preserve ? value : value.trim()
     }
-    const name = read('name')
+    const url = read('url')
+    const website = mapping.name == null || mapping.name === '' ? safeHttpUrl(url) : ''
+    const name = read('name') || (website ? new URL(website).hostname : '')
     const password = read('password', true)
     const item = {
       sourceIndex,
       name,
       username: read('username'),
       password,
-      url: read('url'),
+      url,
       notes: read('notes', true).replace(/\r\n?/g, '\n'),
       collection: read('collection') || 'Imported',
     }

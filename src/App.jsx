@@ -50,6 +50,8 @@ import {
   Zap,
 } from 'lucide-react'
 import ImportView from './components/ImportView.jsx'
+import { LockScreen, RecoveryKeyDialog, RenewRecoveryKeyDialog } from './components/VaultAccess.jsx'
+import { useDialogFocus } from './components/useDialogFocus.js'
 import { sampleEntries } from './data/sampleVault.js'
 import * as defaultVaultApi from './lib/vaultCrypto.js'
 import { createDeviceLink } from './lib/deviceLink.js'
@@ -142,7 +144,7 @@ function formatLastUsed(entry) {
 }
 
 function mutationErrorMessage(error, fallback) {
-  return error?.message?.includes('changed in another tab') ? error.message : fallback
+  return error?.message?.includes('changed in another') ? error.message : fallback
 }
 
 const DEFAULT_PREFERENCES = Object.freeze({ autoLockMinutes: 15, clipboardClearSeconds: 30, passwordHistoryLimit: 5, autofillSingleExact: false, autoUpdateExactPasswords: false })
@@ -154,52 +156,6 @@ function normalizePreferences(preferences = {}) {
   const autofillSingleExact = preferences.autofillSingleExact === true
   const autoUpdateExactPasswords = preferences.autoUpdateExactPasswords === true
   return { autoLockMinutes, clipboardClearSeconds, passwordHistoryLimit, autofillSingleExact, autoUpdateExactPasswords }
-}
-
-function useDialogFocus(onClose) {
-  const dialogRef = useRef(null)
-  useEffect(() => {
-    const dialog = dialogRef.current
-    const previousFocus = document.activeElement
-    const background = [...document.querySelectorAll('.app-shell > :not(.modal-backdrop):not(.onboarding-backdrop):not(.toast)')]
-    background.forEach((element) => { element.inert = true })
-
-    function focusableElements() {
-      return [...dialog.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])')]
-    }
-
-    function handleKeydown(event) {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        onClose()
-        return
-      }
-      if (event.key !== 'Tab') return
-      const focusable = focusableElements()
-      if (!focusable.length) return
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-
-    dialog.addEventListener('keydown', handleKeydown)
-    const focusFrame = requestAnimationFrame(() => {
-      if (!dialog.contains(document.activeElement)) focusableElements()[0]?.focus()
-    })
-    return () => {
-      cancelAnimationFrame(focusFrame)
-      dialog.removeEventListener('keydown', handleKeydown)
-      background.forEach((element) => { element.inert = false })
-      if (previousFocus instanceof HTMLElement) previousFocus.focus()
-    }
-  }, [])
-  return dialogRef
 }
 
 async function clearClipboardIfMatches(value) {
@@ -724,7 +680,7 @@ function InstallAppCard({ installed, canInstall, onInstall }) {
   )
 }
 
-function SettingsView({ encrypted, autoLockMinutes, setAutoLockMinutes, clipboardClearSeconds, setClipboardClearSeconds, passwordHistoryLimit, setPasswordHistoryLimit, autofillSingleExact, setAutofillSingleExact, autoUpdateExactPasswords, setAutoUpdateExactPasswords, onExport, onRestoreFile, onChangePassword, onLock, onProtect, onLogout, deviceLink, installApp }) {
+function SettingsView({ encrypted, autoLockMinutes, setAutoLockMinutes, clipboardClearSeconds, setClipboardClearSeconds, passwordHistoryLimit, setPasswordHistoryLimit, autofillSingleExact, setAutofillSingleExact, autoUpdateExactPasswords, setAutoUpdateExactPasswords, onExport, onRestoreFile, onChangePassword, hasRecoveryKey, onRenewRecoveryKey, onLock, onProtect, onLogout, deviceLink, installApp }) {
   function chooseAutoLock(event) {
     const minutes = Number(event.target.value)
     if (minutes === 0 && !window.confirm('Never disables inactivity locking. Hush will remain unlocked until you explicitly lock it, the device locks, the extension reloads, or the browser restarts. Continue?')) {
@@ -749,6 +705,7 @@ function SettingsView({ encrypted, autoLockMinutes, setAutoLockMinutes, clipboar
           <label className="setting-row"><span><strong>Automatic exact-password updates</strong><small>After a clearly identified exact HTTPS login succeeds with a different password, update it and offer a short-lived encrypted Undo action.</small></span><select value={autoUpdateExactPasswords ? 'on' : 'off'} onChange={(event) => setAutoUpdateExactPasswords(event.target.value === 'on')}><option value="off">Off</option><option value="on">On</option></select></label>
           <button className="settings-action" type="button" onClick={encrypted ? onLock : onProtect}><Lock size={16} /> {encrypted ? 'Lock right now' : 'Create a protected vault'}<ArrowRight size={16} /></button>
           {encrypted && <button className="settings-action" type="button" onClick={onChangePassword}><KeyRound size={16} /> Change master password<ChevronRight size={16} /></button>}
+          {encrypted && <button className="settings-action" type="button" onClick={onRenewRecoveryKey}><FileKey2 size={16} /> {hasRecoveryKey ? 'Replace recovery key' : 'Create recovery key'}<ChevronRight size={16} /></button>}
           {encrypted && <button className="settings-action logout-action" type="button" onClick={onLogout}><LogOut size={16} /> Log out on this device<ChevronRight size={16} /></button>}
         </section>
         <section className="settings-card">
@@ -845,12 +802,6 @@ function LogoutDialog({ onClose, onConfirm, busy }) {
   const [confirmation, setConfirmation] = useState('')
   const ready = confirmation.trim().toUpperCase() === 'REMOVE'
   return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}><section ref={dialogRef} className="confirm-dialog logout-dialog modal-enter" role="alertdialog" aria-modal="true" aria-labelledby="logout-title"><span className="danger-mark"><LogOut size={22} /></span><p className="eyebrow">Log out on this device</p><h2 id="logout-title">Remove the local vault?</h2><p>This permanently deletes this device’s encrypted copy and returns Hush to the welcome screen, so you can create or link a different vault. Other devices are not erased.</p><div className="logout-warning"><Info size={16} /><span>Download an encrypted archive first if this is your only copy.</span></div><label className="input-field"><span>Type REMOVE to confirm</span><input autoFocus value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoComplete="off" spellCheck="false" /></label><div className="confirm-actions"><button type="button" className="secondary-button" onClick={onClose} disabled={busy}>Keep this vault</button><button type="button" className="danger-button" onClick={onConfirm} disabled={!ready || busy}>{busy ? 'Removing…' : 'Log out & remove'}</button></div></section></div>
-}
-
-function RecoveryKeyDialog({ recoveryKey, onCopy, onClose }) {
-  const dialogRef = useDialogFocus(() => {})
-  const [confirmed, setConfirmed] = useState(false)
-  return <div className="modal-backdrop"><section ref={dialogRef} className="confirm-dialog recovery-key-dialog modal-enter" role="dialog" aria-modal="true" aria-labelledby="recovery-key-title"><span className="safe-mark"><FileKey2 size={22} /></span><p className="eyebrow">One-time recovery key</p><h2 id="recovery-key-title">Save this somewhere safe.</h2><p>Hush will never show this key again. It can reset a forgotten master password, but anyone who has it and your encrypted vault can unlock the vault.</p><code className="recovery-key-value">{recoveryKey}</code><button type="button" className="secondary-button" onClick={() => onCopy('Recovery key', recoveryKey)}><Copy size={16} /> Copy recovery key</button><label className="keep-samples recovery-confirm"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /><span><Check size={13} /></span><div><strong>I saved the key</strong><small>I understand Hush cannot retrieve it later.</small></div></label><button type="button" className="primary-button full-button" disabled={!confirmed} onClick={onClose}>Continue to my vault <ArrowRight size={16} /></button></section></div>
 }
 
 function ChangePasswordDialog({ onClose, onConfirm, busy }) {
@@ -979,37 +930,6 @@ function Onboarding({ onClose, onCreate, onLink, busy, sampleCount }) {
   )
 }
 
-function LockScreen({ onUnlock, onRecover, onLogout, busy, notice }) {
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
-  async function submit(event) {
-    event.preventDefault()
-    setError('')
-    try {
-      await onUnlock(password)
-    } catch {
-      setError('Couldn’t unlock this vault. Check your master password.')
-    }
-  }
-  return (
-    <main className="lock-screen">
-      <div className="lock-grain" />
-      <div className="lock-brand"><span className="lock-seal"><BrandMark decorative={false} /></span><strong>hush.</strong><small>PRIVATE VAULT</small></div>
-      <form className="unlock-card" onSubmit={submit}>
-        {notice && <p className="lock-notice"><Smartphone size={15} /> {notice}</p>}
-        <p className="eyebrow"><span className="live-pip" /> Vault sealed</p>
-        <h1>Welcome back.<br /><em>Let yourself in.</em></h1>
-        <div className="unlock-field"><label htmlFor="unlock-password">Master password</label><div className="unlock-input"><LockKeyhole size={18} /><input id="unlock-password" autoFocus type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" autoComplete="current-password" aria-describedby={error ? 'unlock-note unlock-error' : 'unlock-note'} aria-invalid={Boolean(error)} /><button type="submit" disabled={!password || busy} aria-label="Unlock vault"><ArrowRight size={19} /></button></div></div>
-        {error && <p className="unlock-error" id="unlock-error" role="alert"><AlertTriangle size={15} /> {error}</p>}
-        <p className="unlock-note" id="unlock-note"><Shield size={15} /> Decryption happens only in this browser.</p>
-        <button type="button" className="lock-switch-vault" onClick={onRecover}><FileKey2 size={14} /> Recover with saved key</button>
-        <button type="button" className="lock-switch-vault" onClick={onLogout}><LogOut size={14} /> Use a different vault</button>
-      </form>
-      <div className="lock-footer"><span>OFFLINE RECOVERY KEY</span><span>ARGON2ID · AES-256-GCM</span><span>LOCAL VAULT / 02</span></div>
-    </main>
-  )
-}
-
 export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
   const {
     changeMasterPassword,
@@ -1022,6 +942,7 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
     persistVault,
     readStoredVault,
     recoverVault,
+    renewRecoveryKey,
     restoreVaultArchive,
     unlockVault,
     unlockVaultEnvelope,
@@ -1048,6 +969,7 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
   const [autoUpdateExactPasswords, setAutoUpdateExactPasswords] = useState(false)
   const [recoveryKeyDisplay, setRecoveryKeyDisplay] = useState('')
   const [changePasswordOpen, setChangePasswordOpen] = useState(false)
+  const [renewRecoveryOpen, setRenewRecoveryOpen] = useState(false)
   const [recoverOpen, setRecoverOpen] = useState(false)
   const [restoreFile, setRestoreFile] = useState(null)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
@@ -1280,7 +1202,7 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
         return
       }
       const payload = await openVaultEnvelope(key, incoming)
-      await applyTransferredVault(local.revision || 0, incoming)
+      await applyTransferredVault(local, incoming)
       const syncedItems = normalizePasswordDates(payload.items)
       envelopeRef.current = incoming
       entriesRef.current = syncedItems
@@ -1349,7 +1271,7 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
       if (pending && sameVault(opened.envelope, pending) && compareEnvelopeVersions(pending, opened.envelope) > 0) {
         try {
           nextPayload = await openVaultEnvelope(opened.dataKey, pending)
-          await applyTransferredVault(opened.envelope.revision || 0, pending)
+          await applyTransferredVault(opened.envelope, pending)
           nextEnvelope = pending
           setLinkState({ state: 'connected', detail: 'Waiting changes authenticated and synced' })
         } catch {
@@ -1393,6 +1315,8 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
     setSearch('')
     setSelectedId('')
     setEditorOpen(false)
+    setRenewRecoveryOpen(false)
+    setRecoveryKeyDisplay('')
     setView('vault')
     setStatus('locked')
   }
@@ -1665,6 +1589,23 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
     }
   }
 
+  async function updateRecoveryKey(password) {
+    const session = sessionRef.current
+    setBusy(true)
+    try {
+      await writeQueueRef.current
+      if (session !== sessionRef.current || !envelopeRef.current) return
+      const renewed = await renewRecoveryKey(password, envelopeRef.current)
+      if (session !== sessionRef.current) return
+      envelopeRef.current = renewed.envelope
+      setEnvelope(renewed.envelope)
+      setRenewRecoveryOpen(false)
+      setRecoveryKeyDisplay(renewed.recoveryKey)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function recoverWithKey(recoveryKey, nextPassword) {
     setBusy(true)
     try {
@@ -1750,8 +1691,8 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
       <div className="main-area">
         {view === 'vault' && <VaultView entries={entries} search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} selectedId={selectedId} setSelectedId={setSelectedId} searchRef={searchRef} onAdd={() => openEditor()} onEdit={(entry, quick) => quick ? quickUpdate(entry) : openEditor(entry)} onDelete={setDeleteTarget} onClearHistory={clearPasswordHistory} onCopy={copyValue} onUse={markEntryUsed} clipboardState={clipboardState} encrypted={encrypted} linkState={linkState} onSecurity={() => setView('security')} onHelp={() => showToast('Tip: press Ctrl or ⌘ + K to jump to search')} />}
         {view === 'security' && <SecurityView entries={entries} onBackToVault={(id) => { setSelectedId(id); setFilter('risk'); setView('vault') }} />}
-        {view === 'import' && <ImportView entries={entries} onImport={importEntries} onDone={() => { setFilter('all'); setView('vault') }} encrypted={encrypted} />}
-        {view === 'settings' && <SettingsView encrypted={encrypted} autoLockMinutes={autoLockMinutes} setAutoLockMinutes={changeAutoLockMinutes} clipboardClearSeconds={clipboardClearSeconds} setClipboardClearSeconds={changeClipboardClearSeconds} passwordHistoryLimit={passwordHistoryLimit} setPasswordHistoryLimit={changePasswordHistoryLimit} autofillSingleExact={autofillSingleExact} setAutofillSingleExact={changeAutofillSingleExact} autoUpdateExactPasswords={autoUpdateExactPasswords} setAutoUpdateExactPasswords={changeAutoUpdateExactPasswords} onExport={exportArchive} onRestoreFile={chooseRestoreFile} onChangePassword={() => setChangePasswordOpen(true)} onLock={lockVault} onProtect={() => setOnboardingOpen(true)} onLogout={() => setLogoutOpen(true)} deviceLink={{ linkState, peerName, onCreateOffer: () => linkRef.current.createOffer(), onAcceptOffer: (code) => linkRef.current.acceptOffer(code), onAcceptAnswer: (code) => linkRef.current.acceptAnswer(code), onDisconnect: () => linkRef.current?.close() }} installApp={{ installed: appInstalled, canInstall: Boolean(installPrompt), onInstall: installCurrentApp }} />}
+        {view === 'import' && <ImportView entries={entries} onImport={importEntries} onProtect={() => setOnboardingOpen(true)} onDone={() => { setFilter('all'); setView('vault') }} encrypted={encrypted} />}
+        {view === 'settings' && <SettingsView encrypted={encrypted} autoLockMinutes={autoLockMinutes} setAutoLockMinutes={changeAutoLockMinutes} clipboardClearSeconds={clipboardClearSeconds} setClipboardClearSeconds={changeClipboardClearSeconds} passwordHistoryLimit={passwordHistoryLimit} setPasswordHistoryLimit={changePasswordHistoryLimit} autofillSingleExact={autofillSingleExact} setAutofillSingleExact={changeAutofillSingleExact} autoUpdateExactPasswords={autoUpdateExactPasswords} setAutoUpdateExactPasswords={changeAutoUpdateExactPasswords} onExport={exportArchive} onRestoreFile={chooseRestoreFile} onChangePassword={() => setChangePasswordOpen(true)} hasRecoveryKey={Boolean(envelope?.recovery)} onRenewRecoveryKey={() => setRenewRecoveryOpen(true)} onLock={lockVault} onProtect={() => setOnboardingOpen(true)} onLogout={() => setLogoutOpen(true)} deviceLink={{ linkState, peerName, onCreateOffer: () => linkRef.current.createOffer(), onAcceptOffer: (code) => linkRef.current.acceptOffer(code), onAcceptAnswer: (code) => linkRef.current.acceptAnswer(code), onDisconnect: () => linkRef.current?.close() }} installApp={{ installed: appInstalled, canInstall: Boolean(installPrompt), onInstall: installCurrentApp }} />}
       </div>
       <nav className="mobile-nav" aria-label="Mobile navigation">
         {navItems.slice(0, 2).map(({ id, label, icon: Icon }) => <button type="button" aria-current={view === id ? 'page' : undefined} className={view === id ? 'active' : ''} key={id} onClick={() => setView(id)}><Icon size={19} /><span>{label}</span></button>)}
@@ -1764,6 +1705,7 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
       {changePasswordOpen && <ChangePasswordDialog onClose={() => setChangePasswordOpen(false)} onConfirm={updateMasterPassword} busy={busy} />}
       {restoreFile && <RestoreDialog file={restoreFile} replacing={encrypted} onClose={() => setRestoreFile(null)} onConfirm={restoreArchive} busy={busy} />}
       {onboardingOpen && <Onboarding onClose={() => setOnboardingOpen(false)} onCreate={createEncryptedVault} onLink={() => { setOnboardingOpen(false); setView('settings') }} busy={busy} sampleCount={entries.filter((entry) => entry.id.startsWith('sample-')).length} />}
+      {renewRecoveryOpen && <RenewRecoveryKeyDialog replacing={Boolean(envelope?.recovery)} onClose={() => setRenewRecoveryOpen(false)} onConfirm={updateRecoveryKey} busy={busy} />}
       {recoveryKeyDisplay && <RecoveryKeyDialog recoveryKey={recoveryKeyDisplay} onCopy={copyValue} onClose={() => setRecoveryKeyDisplay('')} />}
       {toast && <div className={`toast ${toast.tone}`} role="status" key={toast.id}>{toast.tone === 'error' ? <AlertTriangle size={16} /> : <Check size={16} />}{toast.message}</div>}
     </div>

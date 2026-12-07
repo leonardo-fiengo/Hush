@@ -25,6 +25,10 @@ function openedResult(response) {
   }
 }
 
+function expectedVault(envelope) {
+  return { vaultId: envelope.vaultId, revision: envelope.revision, changeId: envelope.sync?.changeId }
+}
+
 export const extensionVaultApi = Object.freeze({
   mode: 'extension',
 
@@ -71,12 +75,12 @@ export const extensionVaultApi = Object.freeze({
     return (await request('open-with-session', { archive: serializeEnvelope(envelope) })).payload
   },
 
-  async applyTransferredVault(expectedRevision, envelope) {
-    return request('apply-envelope', { expectedRevision, archive: serializeEnvelope(envelope) })
+  async applyTransferredVault(currentEnvelope, envelope) {
+    return request('apply-envelope', { expectedVault: expectedVault(currentEnvelope), archive: serializeEnvelope(envelope) })
   },
 
   async persistVault(_sessionHandle, envelope, payload) {
-    return deserializeEnvelope((await request('replace-payload', { expectedRevision: envelope.revision, payload })).archive)
+    return deserializeEnvelope((await request('replace-payload', { expectedVault: expectedVault(envelope), payload })).archive)
   },
 
   async changeMasterPassword(currentPassword, nextPassword) {
@@ -85,6 +89,10 @@ export const extensionVaultApi = Object.freeze({
 
   async recoverVault(recoveryKey, nextPassword) {
     return openedResult(await request('recover-vault', { recoveryKey, nextPassword }))
+  },
+
+  async renewRecoveryKey(password, envelope) {
+    return openedResult(await request('renew-recovery-key', { password, expectedVault: expectedVault(envelope) }))
   },
 
   async restoreVaultArchive(envelope, { replace = false } = {}) {

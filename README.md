@@ -19,6 +19,12 @@ The production build is:
 npm.cmd run build
 ```
 
+## Host the web app on Vercel
+
+Import the repository as a Vercel project. Choose the **Vite** preset, use `npm run build` as the build command, and publish `dist`. The PWA and fallback vault use static hosting and browser storage. The existing `vercel.json` supplies the production security headers.
+
+The companion extension is distributed separately. For the extension bridge, set `VITE_HUSH_EXTENSION_ID` in the production Vercel environment to the published extension ID. If the production domain changes, update the extension's bridge allowlist, hosted-origin exclusion, and migration link before distributing the extension. Encrypted `.hush` export and import also work as a manual handoff.
+
 ## Security architecture
 
 New vaults use:
@@ -56,6 +62,12 @@ npm.cmd run benchmark:kdf
 - strict production security headers in `vercel.json`, including the narrow `wasm-unsafe-eval` capability required by bundled Argon2id, local fonts/scripts only, and no analytics;
 - a ciphertext-only bridge that can detect the configured extension, open its packaged manager, and stage an encrypted legacy web vault for authenticated import;
 - no website API for master passwords, session keys, decrypted credentials, or full-vault reads from the extension.
+
+### Import passwords from Chrome or Edge
+
+1. Export a password CSV from [Chrome](https://support.google.com/chrome/answer/13068232) or [Edge](https://support.microsoft.com/en-us/edge/export-passwords-in-microsoft-edge).
+2. Unlock a vault in Hush, open **Import**, and choose the CSV. Hush recognizes standard browser columns and uses the website hostname when the export has no name column.
+3. Review the rows and duplicates before saving, then delete the plaintext CSV after verifying the import.
 
 ## Build and load the Chromium extension
 

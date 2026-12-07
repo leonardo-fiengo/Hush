@@ -8,6 +8,7 @@ import {
   openVaultWithDataKey,
   persistVaultEnvelope,
   recoverAndRewrapVaultEnvelope,
+  renewRecoveryKeyEnvelope,
 } from '../../src/lib/vaultCryptoCore.js'
 import { generatePassword } from '../../src/lib/passwordGenerator.js'
 import { masterPasswordHealth } from '../../src/lib/passwordRisk.js'
@@ -47,7 +48,14 @@ const MULTI_STEP_PREFIX = 'multiStepLoginContext:'
 const AUTO_UPDATE_UNDO_PREFIX = 'automaticUpdateUndo:'
 
 const fillAuthorizations = new Map()
-const captureCommitLocks = new Map()
+let workerQueue = Promise.resolve()
+
+// A message owns its vault snapshot until both the envelope and session are updated.
+function enqueueWorkerOperation(operation) {
+  const result = workerQueue.then(operation)
+  workerQueue = result.catch(() => {})
+  return result
+}
 
 const storageReady = Promise.all([
   chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }),
@@ -122,7 +130,6 @@ async function clearSession() {
   await removeAllEphemeralTabState()
   await Promise.all([chrome.alarms.clear(AUTO_LOCK_ALARM), chrome.alarms.clear(UNLOCK_HANDOFF_ALARM)])
   fillAuthorizations.clear()
-  captureCommitLocks.clear()
 }
 
 function sessionPreferences(active) {
@@ -196,8 +203,15 @@ async function openEnvelope(password, envelope) {
     : openCurrentVaultEnvelope(password, envelope, { includeSessionKeyMaterial: true })
 }
 
-async function replaceSessionEnvelope(payload) {
-  const active = await unlockedSession()
+function requireVaultSnapshot(envelope, expected) {
+  if (expected?.vaultId !== envelope.vaultId
+    || expected?.revision !== envelope.revision
+    || expected?.changeId !== envelope.sync?.changeId) {
+    throw new Error('This vault changed in another Hush window. Reopen it before editing again.')
+  }
+}
+
+async function replaceSessionEnvelope(active, payload) {
   const nextEnvelope = await persistVaultEnvelope(active.dataKey, active.envelope, payload)
   await storeEnvelope(nextEnvelope)
   await storeUnlockedSession({ envelope: nextEnvelope, payload, sessionKeyMaterial: active.sessionRecord.sessionKeyMaterial })
@@ -472,22 +486,12 @@ function pendingCaptureMutation(active, pending, now = new Date().toISOString())
   return { previousEntry: null, updatedEntry, items: [updatedEntry, ...active.payload.items] }
 }
 
-async function commitPendingCapture(active, pending, mutation = pendingCaptureMutation(active, pending)) {
-  await replaceSessionEnvelope({ ...active.payload, items: mutation.items })
+async function commitPendingCapture(active, mutation) {
+  await replaceSessionEnvelope(active, { ...active.payload, items: mutation.items })
   return mutation
 }
 
-function withTabCaptureLock(tabId, task) {
-  const previous = captureCommitLocks.get(tabId) || Promise.resolve()
-  const current = previous.catch(() => {}).then(task)
-  captureCommitLocks.set(tabId, current)
-  return current.finally(() => {
-    if (captureCommitLocks.get(tabId) === current) captureCommitLocks.delete(tabId)
-  })
-}
-
 async function handleContentMessage(message, context) {
-  if (!actionAllowed('content', message.action)) throw new Error('Unknown or disallowed content-script action.')
   if (message.action === 'request-unlock') {
     const page = await trustedCurrentPage(context, message.pageUrl)
     const handoff = createUnlockHandoff({
@@ -664,81 +668,72 @@ async function handleContentMessage(message, context) {
     return { ok: true, staged: true, operation }
   }
   if (message.action === 'page-ready') {
-    return withTabCaptureLock(context.tabId, async () => {
-      const page = await trustedCurrentPage(context, message.pageUrl)
-      const active = await unlockedSession({ touch: false })
-      const pending = await readPendingCapture(active, context.tabId)
-      if (!pending || pending.origin !== page.origin) {
-        if (pending) await removePendingCapture(context.tabId)
-        return { ok: true, pending: null }
+    const page = await trustedCurrentPage(context, message.pageUrl)
+    const active = await unlockedSession({ touch: false })
+    const pending = await readPendingCapture(active, context.tabId)
+    if (!pending || pending.origin !== page.origin) {
+      if (pending) await removePendingCapture(context.tabId)
+      return { ok: true, pending: null }
+    }
+    if (pending.status !== 'submitted') return { ok: true, pending: null, awaitingSuccess: true }
+    if (message.failureEvidence === true) {
+      await removePendingCapture(context.tabId)
+      return { ok: true, pending: null, captureRejected: true }
+    }
+    if (page.href === pending.pageUrl && message.successEvidence !== true) return { ok: true, pending: null, awaitingSuccess: true }
+    if (pending.automaticUpdateEligible === true
+      && sessionPreferences(active).autoUpdateExactPasswords === true
+      && message.successEvidence === true) {
+      const mutation = pendingCaptureMutation(active, pending)
+      const undo = createAutomaticUpdateUndo(mutation.previousEntry, mutation.updatedEntry, {
+        origin: pending.origin,
+        hostname: pending.hostname,
+      })
+      await storeAutomaticUpdateUndo(active, context.tabId, undo)
+      try {
+        await commitPendingCapture(active, mutation)
+      } catch (error) {
+        await removeAutomaticUpdateUndo(context.tabId)
+        throw error
       }
-      if (pending.status !== 'submitted') return { ok: true, pending: null, awaitingSuccess: true }
-      if (message.failureEvidence === true) {
-        await removePendingCapture(context.tabId)
-        return { ok: true, pending: null, captureRejected: true }
+      await Promise.all([removePendingCapture(context.tabId), removeMultiStepContext(context.tabId)])
+      return {
+        ok: true,
+        pending: null,
+        autoUpdated: { hostname: pending.hostname, username: pending.username, canUndo: true },
       }
-      if (page.href === pending.pageUrl && message.successEvidence !== true) return { ok: true, pending: null, awaitingSuccess: true }
-      if (pending.automaticUpdateEligible === true
-        && sessionPreferences(active).autoUpdateExactPasswords === true
-        && message.successEvidence === true) {
-        const mutation = pendingCaptureMutation(active, pending)
-        const undo = createAutomaticUpdateUndo(mutation.previousEntry, mutation.updatedEntry, {
-          origin: pending.origin,
-          hostname: pending.hostname,
-        })
-        await storeAutomaticUpdateUndo(active, context.tabId, undo)
-        try {
-          await commitPendingCapture(active, pending, mutation)
-        } catch (error) {
-          await removeAutomaticUpdateUndo(context.tabId)
-          throw error
-        }
-        await Promise.all([removePendingCapture(context.tabId), removeMultiStepContext(context.tabId)])
-        return {
-          ok: true,
-          pending: null,
-          autoUpdated: { hostname: pending.hostname, username: pending.username, canUndo: true },
-        }
-      }
-      return { ok: true, pending: { kind: pending.kind, operation: pending.operation, hostname: pending.hostname, username: pending.username } }
-    })
+    }
+    return { ok: true, pending: { kind: pending.kind, operation: pending.operation, hostname: pending.hostname, username: pending.username } }
   }
   if (message.action === 'undo-auto-update') {
-    return withTabCaptureLock(context.tabId, async () => {
-      const active = await unlockedSession()
-      const page = await trustedCurrentPage(context, message.pageUrl)
-      const undo = await readAutomaticUpdateUndo(active, context.tabId)
-      if (!undo || undo.origin !== page.origin) throw new Error('That automatic update can no longer be undone.')
-      const current = active.payload.items.find((entry) => entry.id === undo.credentialId)
-      const restored = restoreAutomaticUpdate(current, undo)
-      const items = active.payload.items.map((entry) => entry.id === restored.id ? restored : entry)
-      await replaceSessionEnvelope({ ...active.payload, items })
-      await removeAutomaticUpdateUndo(context.tabId)
-      return { ok: true }
-    })
+    const active = await unlockedSession()
+    const page = await trustedCurrentPage(context, message.pageUrl)
+    const undo = await readAutomaticUpdateUndo(active, context.tabId)
+    if (!undo || undo.origin !== page.origin) throw new Error('That automatic update can no longer be undone.')
+    const current = active.payload.items.find((entry) => entry.id === undo.credentialId)
+    const restored = restoreAutomaticUpdate(current, undo)
+    const items = active.payload.items.map((entry) => entry.id === restored.id ? restored : entry)
+    await replaceSessionEnvelope(active, { ...active.payload, items })
+    await removeAutomaticUpdateUndo(context.tabId)
+    return { ok: true }
   }
   if (message.action === 'discard-pending') {
-    return withTabCaptureLock(context.tabId, async () => {
-      await Promise.all([removePendingCapture(context.tabId), removeMultiStepContext(context.tabId)])
-      return { ok: true }
-    })
+    await Promise.all([removePendingCapture(context.tabId), removeMultiStepContext(context.tabId)])
+    return { ok: true }
   }
   if (message.action === 'save-pending') {
-    return withTabCaptureLock(context.tabId, async () => {
-      const active = await unlockedSession()
-      const page = await trustedCurrentPage(context, message.pageUrl)
-      const pending = await readPendingCapture(active, context.tabId)
-      if (!pending || pending.origin !== page.origin || pending.status !== 'submitted') throw new Error('That pending credential expired.')
-      await commitPendingCapture(active, pending)
-      await Promise.all([removePendingCapture(context.tabId), removeMultiStepContext(context.tabId)])
-      return { ok: true }
-    })
+    const active = await unlockedSession()
+    const page = await trustedCurrentPage(context, message.pageUrl)
+    const pending = await readPendingCapture(active, context.tabId)
+    if (!pending || pending.origin !== page.origin || pending.status !== 'submitted') throw new Error('That pending credential expired.')
+    await commitPendingCapture(active, pendingCaptureMutation(active, pending))
+    await Promise.all([removePendingCapture(context.tabId), removeMultiStepContext(context.tabId)])
+    return { ok: true }
   }
   throw new Error('Unknown content-script action.')
 }
 
 async function handleExtensionMessage(message) {
-  if (!actionAllowed('extension', message.action)) throw new Error('Unknown extension action.')
   if (message.action === 'status') {
     const envelope = await readStoredEnvelope()
     const active = await unlockedSession({ touch: false, allowMissing: true })
@@ -810,8 +805,8 @@ async function handleExtensionMessage(message) {
   }
   if (message.action === 'replace-payload') {
     const active = await unlockedSession()
-    if (Number(message.expectedRevision) !== active.envelope.revision) throw new Error('This vault changed in another Hush window. Reopen it before editing again.')
-    const updated = await replaceSessionEnvelope(validatePayload(message.payload))
+    requireVaultSnapshot(active.envelope, message.expectedVault)
+    const updated = await replaceSessionEnvelope(active, validatePayload(message.payload))
     return { ok: true, archive: serializeEnvelope(updated.envelope) }
   }
   if (message.action === 'authenticate-envelope') {
@@ -849,7 +844,7 @@ async function handleExtensionMessage(message) {
   }
   if (message.action === 'apply-envelope') {
     const active = await unlockedSession()
-    if (Number(message.expectedRevision) !== active.envelope.revision) throw new Error('This vault changed in another Hush window. Reopen it before editing again.')
+    requireVaultSnapshot(active.envelope, message.expectedVault)
     const envelope = deserializeEnvelope(String(message.archive || '').slice(0, MAX_ARCHIVE_CHARACTERS))
     if (envelope.vaultId !== active.envelope.vaultId) throw new Error('That encrypted envelope belongs to a different vault.')
     const payload = await openVaultWithDataKey(active.dataKey, envelope)
@@ -865,6 +860,14 @@ async function handleExtensionMessage(message) {
     await storeEnvelope(changed.envelope)
     await storeUnlockedSession({ envelope: changed.envelope, payload: changed.payload, sessionKeyMaterial: active.sessionRecord.sessionKeyMaterial })
     return { ok: true, archive: serializeEnvelope(changed.envelope), payload: changed.payload }
+  }
+  if (message.action === 'renew-recovery-key') {
+    const active = await unlockedSession()
+    requireVaultSnapshot(active.envelope, message.expectedVault)
+    const renewed = await renewRecoveryKeyEnvelope(active.envelope, safeSecret(message.password))
+    await storeEnvelope(renewed.envelope)
+    await storeUnlockedSession({ ...renewed, sessionKeyMaterial: active.sessionRecord.sessionKeyMaterial })
+    return { ok: true, archive: serializeEnvelope(renewed.envelope), payload: renewed.payload, recoveryKey: renewed.recoveryKey }
   }
   if (message.action === 'recover-vault') {
     const envelope = await readStoredEnvelope()
@@ -904,7 +907,7 @@ async function handleExtensionMessage(message) {
       if (typeof message.settings.autoUpdateExactPasswords !== 'boolean') throw new Error('Invalid automatic-update setting.')
       preferences.autoUpdateExactPasswords = message.settings.autoUpdateExactPasswords
     }
-    await replaceSessionEnvelope({ ...active.payload, preferences })
+    await replaceSessionEnvelope(active, { ...active.payload, preferences })
     return { ok: true, preferences }
   }
   if (message.action === 'page-summary') {
@@ -930,7 +933,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse({ ok: false, error: 'Untrusted message sender.' })
     return false
   }
-  Promise.resolve(handler(message || {}, context))
+  if (!actionAllowed(context.kind, message?.action)) {
+    sendResponse({ ok: false, error: 'Unknown or disallowed action.' })
+    return false
+  }
+  enqueueWorkerOperation(() => handler(message, context))
     .then(sendResponse)
     .catch((error) => sendResponse({ ok: false, error: error.message || 'Hush rejected that request.' }))
   return true
@@ -976,31 +983,31 @@ async function handleExternalMessage(message, sender) {
 }
 
 chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
-  Promise.resolve(handleExternalMessage(message || {}, sender))
+  enqueueWorkerOperation(() => handleExternalMessage(message || {}, sender))
     .then(sendResponse)
     .catch((error) => sendResponse({ ok: false, error: error.message || 'Hush rejected that external request.' }))
   return true
 })
 
 chrome.idle.onStateChanged.addListener((state) => {
-  if (state === 'locked') void clearSession()
+  if (state === 'locked') void enqueueWorkerOperation(clearSession).catch(() => {})
 })
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === UNLOCK_HANDOFF_ALARM) {
-    void removeUnlockHandoff()
+    void enqueueWorkerOperation(removeUnlockHandoff).catch(() => {})
     return
   }
   if (alarm.name !== AUTO_LOCK_ALARM) return
-  void (async () => {
+  void enqueueWorkerOperation(async () => {
     const record = await readSessionRecord()
     if (record && sessionExpired(record)) await clearSession()
     else if (record) await scheduleSessionAlarm(record)
-  })()
+  }).catch(() => {})
 })
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (!changeInfo.url) return
   clearFillAuthorizationsForTab(tabId)
-  void (async () => {
+  void enqueueWorkerOperation(async () => {
     const handoff = await readUnlockHandoff()
     if (handoff?.tabId === tabId) await removeUnlockHandoff()
     let nextOrigin = ''
@@ -1017,11 +1024,11 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
     if (pending && pending.origin !== nextOrigin) removals.push(removePendingCapture(tabId))
     if (undo && undo.origin !== nextOrigin) removals.push(removeAutomaticUpdateUndo(tabId))
     await Promise.all(removals)
-  })().catch(() => {})
+  }).catch(() => {})
 })
 chrome.tabs.onRemoved.addListener((tabId) => {
   clearFillAuthorizationsForTab(tabId)
-  void (async () => {
+  void enqueueWorkerOperation(async () => {
     const handoff = await readUnlockHandoff()
     await Promise.all([
       removeMultiStepContext(tabId),
@@ -1029,5 +1036,5 @@ chrome.tabs.onRemoved.addListener((tabId) => {
       removeAutomaticUpdateUndo(tabId),
       handoff?.tabId === tabId ? removeUnlockHandoff() : Promise.resolve(),
     ])
-  })().catch(() => {})
+  }).catch(() => {})
 })

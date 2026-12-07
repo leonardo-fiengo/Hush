@@ -183,7 +183,7 @@ test('automatic password updates are opt-in, exact-only, serialized, and undoabl
   assert.match(worker, /message\.successEvidence === true/u)
   assert.match(worker, /storeAutomaticUpdateUndo/u)
   assert.match(worker, /restoreAutomaticUpdate/u)
-  assert.match(worker, /withTabCaptureLock/u)
+  assert.match(worker, /enqueueWorkerOperation\(\(\) => handler\(message, context\)\)/u)
   assert.match(content, /showAutoUpdateNotice/u)
   assert.match(content, /action: 'undo-auto-update'/u)
   assert.match(content, /positionNotice\(\)/u)
