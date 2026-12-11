@@ -2,7 +2,7 @@ import { masterPasswordHealth } from '../../src/lib/passwordRisk.js'
 
 const app = document.querySelector('#app')
 let selectedArchive = ''
-const HUSH_WEB_URL = 'https://hush-password-manager.vercel.app/'
+const HUSH_WEB_URL = 'https://hush-password-manager.vercel.app/vault/'
 
 function message(payload) {
   return new Promise((resolve) => chrome.runtime.sendMessage(payload, (response) => {

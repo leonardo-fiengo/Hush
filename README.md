@@ -1,6 +1,6 @@
 # Hush
 
-Hush is a local-first password manager with a versioned authenticated vault, an extension-owned full manager and autofill session, an installable migration/fallback web UI, encrypted backups, direct encrypted device transfer, and password intelligence.
+Hush is a local-first vault for passwords, API keys, access codes, and private values. It includes a Chromium extension with password autofill, an installable web app, encrypted backups, and direct encrypted device transfer.
 
 This repository is an implemented security baseline, not an independently audited release. Read the [threat model](docs/THREAT_MODEL.md), [architecture](docs/ARCHITECTURE.md), and [release checklist](docs/RELEASE_SECURITY_CHECKLIST.md) before trusting it with real credentials.
 
@@ -19,11 +19,36 @@ The production build is:
 npm.cmd run build
 ```
 
+The site opens at `/` and the local vault opens at `/vault/`.
+
 ## Host the web app on Vercel
 
 Import the repository as a Vercel project. Choose the **Vite** preset, use `npm run build` as the build command, and publish `dist`. The PWA and fallback vault use static hosting and browser storage. The existing `vercel.json` supplies the production security headers.
 
 The companion extension is distributed separately. For the extension bridge, set `VITE_HUSH_EXTENSION_ID` in the production Vercel environment to the published extension ID. If the production domain changes, update the extension's bridge allowlist, hosted-origin exclusion, and migration link before distributing the extension. Encrypted `.hush` export and import also work as a manual handoff.
+
+### Enable Google sign-in
+
+Create a Web application OAuth client in Google Cloud, then register `https://<your-domain>/api/auth/callback/google` as an authorized redirect URI. Set these server-side environment variables in the matching Vercel environment and redeploy.
+
+- `AUTH_URL` is the canonical site origin, such as `https://hush.example.com`.
+- `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` come from the Google OAuth client.
+- `AUTH_SECRET` is a private, randomly generated secret with at least 32 characters. Generate one with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`.
+
+Use the configured origin to test sign-in. Google sign-in creates a Hush web session for identity. The local vault still opens with its own master password. Cloud storage and account-based vault sync are currently unavailable. Vite serves both pages locally, and `vercel dev` provides the API routes.
+
+### Enable emergency email recovery
+
+The optional Vercel function sends recovery mail through Resend to one mailbox per deployment. Set these server-side environment variables and redeploy. See [the environment template](.env.example).
+
+- `RESEND_API_KEY` is a Resend sending key.
+- `HUSH_RECOVERY_FROM` is a sender on a domain verified in Resend, such as `Hush <recovery@example.com>`.
+- `HUSH_RECOVERY_TO` is the recovery mailbox.
+- `HUSH_RECOVERY_SETUP_TOKEN` is a randomly generated setup token of at least 32 characters. Keep it private.
+
+While the vault is unlocked, open **Settings → Set up email recovery** and enter your saved recovery key and the setup token. If the key is missing, use **Replace recovery key** first. When you need recovery, select **Recover by email** on the lock screen and paste the code from the message you saved. Hush opens that code using a key stored in the browser or extension profile where you enrolled. Use your offline recovery key if that profile is unavailable. Replacing the recovery key also requires sending a fresh email for the current vault.
+
+The packaged extension sends recovery mail through the hosted Hush deployment. If that hostname changes, update the recovery endpoint in `src/lib/emailRecovery.js` along with the extension bridge settings.
 
 ## Security architecture
 

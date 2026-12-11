@@ -75,8 +75,8 @@ test('blocks HTTP downgrade and keeps IDN and special-use matches manual or unav
   assert.equal(local.requiresConfirmation, true)
 })
 
-test('keeps vault passcodes out of login candidates even for an exact HTTPS match', () => {
-  const passcode = { ...paypal, id: 'keypad', type: 'passcode', password: '0012' }
-  const matches = credentialsForPage([passcode, paypal], 'https://paypal.com/login')
+test('keeps non-password secrets out of login candidates even for an exact HTTPS match', () => {
+  const otherSecrets = ['passcode', 'api-key', 'secret'].map((type) => ({ ...paypal, id: type, type, password: 'test-secret' }))
+  const matches = credentialsForPage([...otherSecrets, paypal], 'https://paypal.com/login')
   assert.deepEqual(matches.map(({ entry }) => entry.id), ['paypal'])
 })

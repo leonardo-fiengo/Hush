@@ -554,6 +554,16 @@ export async function renewRecoveryKeyEnvelope(envelope, password) {
   }
 }
 
+export async function verifyRecoveryKey(envelope, recoveryKey) {
+  validateCurrentEnvelope(envelope)
+  const rawDataKey = await unwrapRecoveryDataKey(recoveryKey, envelope)
+  try {
+    await verifyIntegrity(await importDataKey(rawDataKey), envelope)
+  } finally {
+    rawDataKey.fill(0)
+  }
+}
+
 export async function recoverAndRewrapVaultEnvelope(envelope, recoveryKey, newPassword, options = {}) {
   validateCurrentEnvelope(envelope)
   let rawDataKey

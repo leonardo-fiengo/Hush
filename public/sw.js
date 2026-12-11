@@ -1,4 +1,5 @@
-const CACHE_NAME = 'hush-shell-v7'
+const CACHE_NAME = 'hush-shell-v9'
+const VAULT_SHELL = '/vault/'
 const STATIC_SHELL = ['/manifest.webmanifest', '/hush-mark.png', '/hush-app-icon.svg']
 
 async function cacheResource(cache, resourceUrl) {
@@ -13,9 +14,8 @@ async function cacheResource(cache, resourceUrl) {
 
 async function precacheApp() {
   const cache = await caches.open(CACHE_NAME)
-  const indexResponse = await cacheResource(cache, '/index.html')
+  const indexResponse = await cacheResource(cache, VAULT_SHELL)
   if (indexResponse) {
-    await cache.put('/', indexResponse.clone())
     const html = await indexResponse.text()
     const assetPaths = [...html.matchAll(/(?:src|href)="([^"#]+)"/gu)]
       .map((match) => new URL(match[1], self.location.origin))
@@ -50,17 +50,20 @@ self.addEventListener('fetch', (event) => {
   const request = event.request
   if (request.method !== 'GET') return
   const url = new URL(request.url)
-  if (url.origin !== self.location.origin) return
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return
 
   if (request.mode === 'navigate') {
+    if (!['/vault', VAULT_SHELL, '/vault/index.html'].includes(url.pathname)) return
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone()
-          caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy))
+          if (response.ok && response.headers.get('Content-Type')?.includes('text/html')) {
+            const copy = response.clone()
+            event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(VAULT_SHELL, copy)))
+          }
           return response
         })
-        .catch(() => caches.match('/index.html')),
+        .catch(async () => await caches.match(VAULT_SHELL) || Response.error()),
     )
     return
   }

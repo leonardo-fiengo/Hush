@@ -14,7 +14,11 @@ When a user explicitly asks to unlock from a website field, Hush may keep a two-
 
 ## Where data goes
 
-The static Hush web host serves HTML, CSS, fonts, images, and JavaScript. It has no endpoint that receives vault plaintext, the master password, a raw vault key, generated passwords, or credential URLs. Its extension bridge can read status, open an extension-owned page, and stage an encrypted migration envelope; it cannot request decrypted extension data.
+The Hush website serves the public landing page and the local vault. Its extension bridge can read status, open an extension-owned page, and stage an encrypted migration envelope. Vault plaintext, master passwords, usable vault keys, generated passwords, and credential URLs stay on the device.
+
+Optional Google sign-in exchanges an authorization code with Google to verify the account ID and email address. Hush keeps this identity in an encrypted session cookie. The sign-in flow requests no Google Drive access, and vault storage remains local.
+
+Optional email recovery sends a device-encrypted recovery code and the deployment's configured mailbox address to Resend for delivery. The browser or extension profile retains the non-extractable key needed to use that code. Hush never sends the plaintext recovery key, the device key, or the master password to Resend.
 
 Direct device linking transfers the encrypted envelope over a peer-to-peer WebRTC data channel. Cloudflare's public STUN service may receive network metadata needed to discover a peer connection; it does not receive vault plaintext. No TURN relay is configured.
 
@@ -45,7 +49,7 @@ Hush writes a value to the clipboard only after a user clicks Copy. It attempts 
 
 Encrypted data remains on a device until the user removes the local vault, clears browser/extension storage, or uninstalls the extension. Password history retention is configurable and can be deleted from the vault. The unlocked extension session is removed on explicit lock, configured inactivity, device lock, extension reload/update, or browser-profile restart. Pending captures and multi-step context have short authenticated expiries, survive ordinary service-worker sleep only as ciphertext, and are discarded on lock, tab closure, expiry, unrelated navigation, extension reload, or browser-profile restart. Unlock-routing metadata expires after two minutes and is cleared on any originating-tab navigation or reload.
 
-Hush has no account database, so there is currently no server-side account-deletion process. If accounts or synchronization are introduced, this policy must document retention, deletion, subprocessors, and data-subject request handling before launch.
+Hush has no account database. Signing out clears the web session cookie. If account storage or synchronization is introduced, this policy must document retention, deletion, subprocessors, and data-subject request handling before launch.
 
 ## Backups
 
@@ -53,6 +57,6 @@ Hush has no account database, so there is currently no server-side account-delet
 
 ## GDPR and contact
 
-The current static application does not collect personal data into a Hush-controlled backend. A public operator must publish its legal identity and privacy contact before distribution. Where the operator processes personal data in the future, users will have applicable access, correction, erasure, restriction, portability, and objection rights under GDPR.
+A public operator must publish its legal identity and privacy contact before distribution. Where the operator processes personal data, users have applicable access, correction, erasure, restriction, portability, and objection rights under GDPR.
 
 Security vulnerabilities must be reported privately as described in [SECURITY.md](SECURITY.md), not in a public issue.

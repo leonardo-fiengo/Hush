@@ -35,6 +35,8 @@ New v2 vaults receive a random 256-bit recovery key. HKDF-SHA-256 derives a reco
 
 Recovery authenticates the envelope and payload, derives a new Argon2id KEK from a replacement master password, and immediately replaces the old master-password wrap.
 
+Optional email recovery uses the same offline key. Enrollment validates it locally and encrypts it with a non-extractable device key in IndexedDB. AES-GCM binds the code to its vault ID. A deployment-token-protected endpoint sends only this code to the deployment's configured mailbox via Resend. The locked manager decrypts the saved email code inside the original browser or extension profile and passes the result to the same recovery path. An encrypted vault backup does not include that device key.
+
 Legacy PBKDF2 v1 vaults migrate only after a successful authenticated unlock. They retain no recovery wrap until the user creates one in Settings. Creating or replacing a recovery key requires the current master password and updates the recovery wrap and authenticated metadata. Older backups still carry their original wrap. The underlying data key is unchanged, so replacing a recovery key does not revoke access granted by an older backup and its key.
 
 ## Envelope v2

@@ -44,6 +44,7 @@ await Promise.all([
   cp(join(sourceRoot, 'options.html'), join(outputRoot, 'options.html')),
   cp(join(sourceRoot, 'vault.html'), join(outputRoot, 'vault.html')),
   cp(join(sourceRoot, 'extension.css'), join(outputRoot, 'extension.css')),
+  cp(join(projectRoot, 'public', 'hush-app-icon.svg'), join(outputRoot, 'hush-app-icon.svg')),
   cp(join(projectRoot, 'public', 'hush-mark.png'), join(outputRoot, 'hush-mark.png')),
   ...[16, 32, 48, 128].map((size) => cp(join(projectRoot, 'public', 'hush-mark.png'), join(outputRoot, 'icons', `hush-${size}.png`))),
 ])

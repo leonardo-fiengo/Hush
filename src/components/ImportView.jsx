@@ -1,3 +1,4 @@
+import { isPasswordEntry } from '../lib/secretTypes.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
@@ -43,6 +44,7 @@ function displayDelimiter(value) {
 }
 
 function duplicateKeys(item) {
+  if (!isPasswordEntry(item)) return []
   let host = ''
   try {
     const safe = safeHttpUrl(item.url)

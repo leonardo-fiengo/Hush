@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Check, Download, LockKeyhole, ShieldCheck, Trash2 } from 'lucide-react'
+import { ArrowRight, Check, Download, ShieldCheck, Trash2 } from 'lucide-react'
 import App from './App.jsx'
 import { deleteStoredVault, hasStoredVault, readStoredVault } from './lib/vaultCrypto.js'
 import { detectExtensionAuthority, sendExtensionMessage } from './lib/extensionBridge.js'
@@ -93,10 +93,10 @@ function ExtensionAuthority({ extensionId, initialStatus }) {
   return (
     <main className="authority-shell">
       <section className="authority-card">
-        <div className="authority-mark"><LockKeyhole size={30} /></div>
+        <div className="authority-mark"><img className="brand-mark-image" src="/hush-app-icon.svg" alt="" /></div>
         <p className="eyebrow">EXTENSION-AUTHORITATIVE VAULT</p>
         <h1>One vault.<br /><em>One unlocked session.</em></h1>
-        <p className="authority-copy">Passwords are managed by Hush’s packaged extension page. This website never receives the master password, session key, or decrypted vault.</p>
+        <p className="authority-copy">Open the Hush extension to manage passwords, API keys, access codes, and private values. Your secrets are decrypted inside the extension.</p>
         <div className={`authority-status ${status.unlocked ? 'connected' : ''}`}>
           {status.unlocked ? <Check size={18} /> : <ShieldCheck size={18} />}
           <span><strong>{status.unlocked ? 'Vault unlocked' : status.hasVault ? 'Vault locked' : 'Ready for setup'}</strong><small>{status.unlocked ? 'The extension session is ready for management and autofill' : 'Unlock and management stay inside the extension'}</small></span>

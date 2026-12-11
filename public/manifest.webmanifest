@@ -1,13 +1,13 @@
 {
   "name": "Hush Private Vault",
   "short_name": "Hush",
-  "description": "A calm, encrypted password manager that links directly across your devices.",
+  "description": "An encrypted vault for passwords, API keys, access codes, and private values.",
   "id": "/",
-  "start_url": "/",
+  "start_url": "/vault/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#171814",
-  "theme_color": "#eff0e8",
+  "background_color": "#f8f8fc",
+  "theme_color": "#f8f8fc",
   "orientation": "any",
   "categories": ["security", "utilities", "productivity"],
   "icons": [
@@ -25,7 +25,7 @@
     },
     {
       "src": "/hush-mark.png",
-      "sizes": "1288x1221",
+      "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     }

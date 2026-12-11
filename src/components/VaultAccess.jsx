@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AlertTriangle, ArrowRight, Check, Copy, FileKey2, LockKeyhole, LogOut, Shield, Smartphone } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Check, Copy, FileKey2, LockKeyhole, LogOut, Mail, Shield, Smartphone } from 'lucide-react'
 import { useDialogFocus } from './useDialogFocus.js'
 
 export function LockScreen({ onUnlock, onRecover, onLogout, busy, notice }) {
@@ -17,19 +17,20 @@ export function LockScreen({ onUnlock, onRecover, onLogout, busy, notice }) {
   }
   return (
     <main className="lock-screen">
-      <div className="lock-grain" />
-      <div className="lock-brand"><span className="lock-seal"><img className="brand-mark-image" src="/hush-mark.png" alt="Hush" /></span><strong>hush.</strong><small>PRIVATE VAULT</small></div>
+      <aside className="lock-art" aria-hidden="true"><img src="/hush-app-icon.svg" alt="" /><span>Encrypted on this device</span></aside>
+      <div className="lock-brand"><span className="lock-seal"><img className="brand-mark-image" src="/hush-app-icon.svg" alt="Hush" /></span><strong>hush.</strong><small>PRIVATE VAULT</small></div>
       <form className="unlock-card" onSubmit={submit}>
         {notice && <p className="lock-notice"><Smartphone size={15} /> {notice}</p>}
         <p className="eyebrow"><span className="live-pip" /> Vault sealed</p>
-        <h1>Welcome back.<br /><em>Let yourself in.</em></h1>
+        <h1>Unlock your vault.</h1>
         <div className="unlock-field"><label htmlFor="unlock-password">Master password</label><div className="unlock-input"><LockKeyhole size={18} /><input id="unlock-password" autoFocus type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" autoComplete="current-password" aria-describedby={error ? 'unlock-note unlock-error' : 'unlock-note'} aria-invalid={Boolean(error)} /><button type="submit" disabled={!password || busy} aria-label="Unlock vault"><ArrowRight size={19} /></button></div></div>
         {error && <p className="unlock-error" id="unlock-error" role="alert"><AlertTriangle size={15} /> {error}</p>}
         <p className="unlock-note" id="unlock-note"><Shield size={15} /> Decryption happens only in this browser.</p>
-        <button type="button" className="lock-switch-vault" onClick={onRecover}><FileKey2 size={14} /> Recover with saved key</button>
+        <button type="button" className="lock-switch-vault" onClick={() => onRecover('email')}><Mail size={16} /> Recover by email</button>
+        <button type="button" className="lock-switch-vault" onClick={() => onRecover('offline')}><FileKey2 size={16} /> Recover with saved key</button>
         <button type="button" className="lock-switch-vault" onClick={onLogout}><LogOut size={14} /> Use a different vault</button>
       </form>
-      <div className="lock-footer"><span>OFFLINE RECOVERY KEY</span><span>ARGON2ID · AES-256-GCM</span><span>LOCAL VAULT / 02</span></div>
+      <div className="lock-footer"><span>ARGON2ID · AES-256-GCM</span></div>
     </main>
   )
 }
