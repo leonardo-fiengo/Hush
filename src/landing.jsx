@@ -10,6 +10,7 @@ import '@fontsource/manrope/latin-600.css'
 import '@fontsource/manrope/latin-700.css'
 import '@fontsource/manrope/latin-800.css'
 import LandingGoogleAccount from './components/LandingGoogleAccount.jsx'
+import AccountPage from './components/AccountPage.jsx'
 import './landing.css'
 
 const previewItems = [
@@ -105,7 +106,7 @@ function Landing() {
         <div className="landing-wrap landing-top-inner">
           <a href="/" aria-label="Hush home"><Logo /></a>
           <nav aria-label="Main navigation"><a href="#walkthrough">How it works</a><a href="#security">Security</a><a href="#faq">FAQ</a></nav>
-          <a className="landing-pill landing-ghost" href="/vault/">Open vault <ArrowUpRight size={15} /></a>
+          <div className="landing-top-actions"><a className="landing-login" href="/login">Log in</a><a className="landing-pill landing-ghost" href="/vault/">Open vault <ArrowUpRight size={15} /></a></div>
         </div>
       </header>
       <main id="content">
@@ -116,7 +117,7 @@ function Landing() {
               <h1>Your secrets.<br /><em>One private vault.</em></h1>
               <p className="landing-summary">Keep passwords, API keys, access codes, and private values in one encrypted vault that opens on your device.</p>
               <div className="landing-actions">
-                <a className="landing-pill landing-primary" href="/vault/">Open your vault <ArrowRight size={17} /></a>
+                <a className="landing-pill landing-primary" href="/register">Get started <ArrowRight size={17} /></a>
                 <a className="landing-pill landing-ghost" href="#walkthrough">Try the demo <ArrowDown size={16} /></a>
               </div>
               <LandingGoogleAccount />
@@ -154,8 +155,11 @@ function Landing() {
 }
 
 const query = new URLSearchParams(location.search)
-if (query.get('migrate') === '1' && /^[a-p]{32}$/u.test(query.get('extension') || '')) {
+const page = location.pathname.replace(/\/$/u, '')
+if (!page && query.get('migrate') === '1' && /^[a-p]{32}$/u.test(query.get('extension') || '')) {
   location.replace('/vault/' + location.search)
 } else {
-  createRoot(document.getElementById('root')).render(<Landing />)
+  const accountPage = page === '/login' || page === '/register'
+  if (accountPage) document.title = page === '/register' ? 'Create a Hush account' : 'Log in to Hush'
+  createRoot(document.getElementById('root')).render(accountPage ? <AccountPage register={page === '/register'} /> : <Landing />)
 }

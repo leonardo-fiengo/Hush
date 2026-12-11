@@ -1,10 +1,18 @@
 import { useState } from 'react'
-import { AlertTriangle, ArrowRight, Check, Copy, FileKey2, LockKeyhole, LogOut, Mail, Shield, Smartphone } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Check, Copy, Eye, EyeOff, FileKey2, KeyRound, LockKeyhole, LogOut, Mail, Smartphone } from 'lucide-react'
+import AccessLayout from './AccessLayout.jsx'
 import { useDialogFocus } from './useDialogFocus.js'
 
-export function LockScreen({ onUnlock, onRecover, onLogout, busy, notice }) {
+const lockedArt = {
+  icon: LockKeyhole,
+  title: 'Your vault stays locked',
+  description: 'Only your master password or recovery key can open the encrypted vault on this device.',
+}
+
+export function LockScreen({ onUnlock, onRecover, onLogout, busy, notice, home }) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
+  const [visible, setVisible] = useState(false)
   async function submit(event) {
     event.preventDefault()
     if (!password || busy) return
@@ -16,22 +24,27 @@ export function LockScreen({ onUnlock, onRecover, onLogout, busy, notice }) {
     }
   }
   return (
-    <main className="lock-screen">
-      <aside className="lock-art" aria-hidden="true"><img src="/hush-app-icon.svg" alt="" /><span>Encrypted on this device</span></aside>
-      <div className="lock-brand"><span className="lock-seal"><img className="brand-mark-image" src="/hush-app-icon.svg" alt="Hush" /></span><strong>hush.</strong><small>PRIVATE VAULT</small></div>
-      <form className="unlock-card" onSubmit={submit}>
-        {notice && <p className="lock-notice"><Smartphone size={15} /> {notice}</p>}
-        <p className="eyebrow"><span className="live-pip" /> Vault sealed</p>
-        <h1>Unlock your vault.</h1>
-        <div className="unlock-field"><label htmlFor="unlock-password">Master password</label><div className="unlock-input"><LockKeyhole size={18} /><input id="unlock-password" autoFocus type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" autoComplete="current-password" aria-describedby={error ? 'unlock-note unlock-error' : 'unlock-note'} aria-invalid={Boolean(error)} /><button type="submit" disabled={!password || busy} aria-label="Unlock vault"><ArrowRight size={19} /></button></div></div>
-        {error && <p className="unlock-error" id="unlock-error" role="alert"><AlertTriangle size={15} /> {error}</p>}
-        <p className="unlock-note" id="unlock-note"><Shield size={15} /> Decryption happens only in this browser.</p>
-        <button type="button" className="lock-switch-vault" onClick={() => onRecover('email')}><Mail size={16} /> Recover by email</button>
-        <button type="button" className="lock-switch-vault" onClick={() => onRecover('offline')}><FileKey2 size={16} /> Recover with saved key</button>
-        <button type="button" className="lock-switch-vault" onClick={onLogout}><LogOut size={14} /> Use a different vault</button>
+    <AccessLayout icon={LockKeyhole} title="Unlock your vault" description="Enter your master password to open your vault on this device." art={lockedArt} home={busy ? undefined : home}>
+      <form className="access-form" onSubmit={submit}>
+        {notice && <p className="access-note" role="status"><Smartphone size={16} /> {notice}</p>}
+        <label className="access-label" htmlFor="unlock-password">Master password</label>
+        <div className="access-field">
+          <KeyRound size={18} aria-hidden="true" />
+          <input id="unlock-password" autoFocus type={visible ? 'text' : 'password'} value={password} readOnly={busy} onChange={(event) => {
+            setPassword(event.target.value)
+            setError('')
+          }} placeholder="Enter your master password" autoComplete="current-password" aria-describedby={error ? 'unlock-error' : undefined} aria-invalid={Boolean(error)} spellCheck={false} autoCapitalize="none" />
+          <button type="button" className="access-field-action" aria-label="Show master password" aria-pressed={visible} onClick={() => setVisible(!visible)}>{visible ? <EyeOff size={17} /> : <Eye size={17} />}</button>
+        </div>
+        {error && <p className="access-error" id="unlock-error" role="alert"><AlertTriangle size={16} /> {error}</p>}
+        <button type="submit" className="access-primary" disabled={!password || busy}>{busy ? 'Unlocking…' : 'Unlock vault'} <ArrowRight size={19} aria-hidden="true" /></button>
       </form>
-      <div className="lock-footer"><span>ARGON2ID · AES-256-GCM</span></div>
-    </main>
+      <div className="access-links">
+        <button type="button" disabled={busy} onClick={() => onRecover('email')}><Mail size={16} /> Recover by email</button>
+        <button type="button" disabled={busy} onClick={() => onRecover('offline')}><FileKey2 size={16} /> Recover with saved key</button>
+        <button type="button" disabled={busy} onClick={onLogout}><LogOut size={16} /> Use a different vault</button>
+      </div>
+    </AccessLayout>
   )
 }
 

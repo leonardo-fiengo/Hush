@@ -2,6 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     { "source": "/api/auth/:authPath*", "destination": "/api/google-auth?authPath=:authPath*" },
+    { "source": "/login", "destination": "/index.html" },
+    { "source": "/register", "destination": "/index.html" },
     { "source": "/vault", "destination": "/vault/index.html" },
     { "source": "/vault/", "destination": "/vault/index.html" }
   ],

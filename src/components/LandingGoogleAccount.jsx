@@ -8,7 +8,7 @@ async function authRequest(path, options) {
   return response.json()
 }
 
-export default function LandingGoogleAccount() {
+export default function LandingGoogleAccount({ callbackPath = '/' }) {
   const [email, setEmail] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(() => new URLSearchParams(location.search).has('error')
@@ -35,7 +35,7 @@ export default function LandingGoogleAccount() {
       const { url } = await authRequest(signOut ? 'signout' : 'signin/google', {
         method: 'POST',
         headers: { 'X-Auth-Return-Redirect': '1' },
-        body: new URLSearchParams({ csrfToken, callbackUrl: location.origin + '/' }),
+        body: new URLSearchParams({ csrfToken, callbackUrl: location.origin + (signOut ? '/' : callbackPath) }),
       })
       const destination = new URL(url, location.origin)
       if (signOut && destination.origin === location.origin && !destination.search) {

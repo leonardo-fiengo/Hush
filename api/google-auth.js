@@ -43,7 +43,10 @@ async function handle(request) {
     callbacks: {
       signIn: ({ profile }) => profile?.email_verified === true,
       session: ({ session }) => ({ user: { email: session.user.email }, expires: session.expires }),
-      redirect: ({ baseUrl }) => baseUrl + '/',
+      redirect: ({ url, baseUrl }) => {
+        const vault = new URL('/vault/', baseUrl).href
+        return url === vault || url === '/vault/' ? vault : new URL('/', baseUrl).href
+      },
     },
   })
   const headers = new Headers(response.headers)
