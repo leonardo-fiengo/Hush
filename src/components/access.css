@@ -44,6 +44,7 @@
 .access-field input { flex: 1; min-width: 0; min-height: 44px; padding: 0; border: 0; outline: none; background: transparent; color: var(--access-ink); font-size: 16px; }
 .access-field input:focus-visible { outline: none !important; }
 .access-field input::placeholder { color: #776986; }
+.access-field .access-generated-password { font-family: 'DM Mono', monospace; }
 .access-field-action { display: grid; flex: none; place-items: center; width: 34px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: inherit; }
 .access-field-action:hover { background: #f1ebff; }
 .access-hint { margin: 0; color: var(--access-muted); font-size: 12px; line-height: 1.5; }
@@ -63,6 +64,8 @@
   text-align: center; font-size: 14px; font-weight: 800; text-decoration: none;
 }
 .access-form .access-primary { margin-top: 8px; }
+.access-passkey { display: flex; justify-content: center; align-items: center; gap: 8px; width: 100%; min-height: 45px; margin-top: 10px; padding: 8px 14px; border: 1px solid var(--access-line); border-radius: 999px; background: white; color: #4a2bb5; font-size: 13px; font-weight: 800; }
+.access-passkey:hover:not(:disabled) { background: #f3edff; }
 .access-primary:hover:not(:disabled) { background: #4b29c5; }
 .access-primary svg { position: absolute; right: 16px; }
 .access-divider { display: flex; align-items: center; gap: 10px; margin: 17px 0; color: var(--access-muted); font-size: 12px; }

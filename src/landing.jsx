@@ -9,7 +9,6 @@ import '@fontsource/manrope/latin-500.css'
 import '@fontsource/manrope/latin-600.css'
 import '@fontsource/manrope/latin-700.css'
 import '@fontsource/manrope/latin-800.css'
-import LandingGoogleAccount from './components/LandingGoogleAccount.jsx'
 import AccountPage from './components/AccountPage.jsx'
 import './landing.css'
 
@@ -120,7 +119,6 @@ function Landing() {
                 <a className="landing-pill landing-primary" href="/register">Get started <ArrowRight size={17} /></a>
                 <a className="landing-pill landing-ghost" href="#walkthrough">Try the demo <ArrowDown size={16} /></a>
               </div>
-              <LandingGoogleAccount />
             </div>
             <VaultPreview />
           </div>

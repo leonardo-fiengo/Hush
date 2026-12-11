@@ -505,6 +505,43 @@ export async function openVaultWithDataKey(dataKey, envelope) {
   return decryptPayload(dataKey, envelope)
 }
 
+function passkeyAad(vaultId, credentialId) {
+  return encoder.encode(JSON.stringify(['hush-local-passkey-v1', vaultId, bytesToBase64(credentialId)]))
+}
+
+export async function createPasskeyWrap(envelope, password, createCredential) {
+  validateCurrentEnvelope(envelope)
+  const rawDataKey = await unwrapDataKey(password, envelope).catch(() => {
+    throw new Error('Check your current master password and try again.')
+  })
+  try {
+    await verifyIntegrity(await importDataKey(rawDataKey), envelope)
+    const { credentialId, salt, key } = await createCredential()
+    const iv = randomBytes(12)
+    const ciphertext = await crypto.subtle.encrypt({
+      name: 'AES-GCM', iv, additionalData: passkeyAad(envelope.vaultId, credentialId),
+    }, key, rawDataKey)
+    return { vaultId: envelope.vaultId, credentialId, salt, iv, ciphertext }
+  } finally {
+    rawDataKey.fill(0)
+  }
+}
+
+export async function openVaultWithPasskey(envelope, record, wrappingKey) {
+  validateCurrentEnvelope(envelope)
+  if (record.vaultId !== envelope.vaultId) throw new Error('This passkey belongs to a different vault.')
+  const rawDataKey = new Uint8Array(await crypto.subtle.decrypt({
+    name: 'AES-GCM', iv: record.iv, additionalData: passkeyAad(envelope.vaultId, record.credentialId),
+  }, wrappingKey, record.ciphertext))
+  try {
+    const dataKey = await importDataKey(rawDataKey)
+    const payload = await openVaultWithDataKey(dataKey, envelope)
+    return { dataKey, envelope, payload }
+  } finally {
+    rawDataKey.fill(0)
+  }
+}
+
 export async function changeMasterPasswordEnvelope(envelope, oldPassword, newPassword) {
   validateCurrentEnvelope(envelope)
   let rawDataKey

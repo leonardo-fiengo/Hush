@@ -87,7 +87,7 @@ test('Google OAuth uses a CSRF check, a bound callback, and a private web sessio
   const signIn = await request('/api/google-auth?authPath=signin%2Fgoogle', {
     method: 'POST',
     headers: { Cookie: cookieHeader(), 'X-Auth-Return-Redirect': '1' },
-    body: new URLSearchParams({ csrfToken, callbackUrl: origin + '/vault/' }),
+    body: new URLSearchParams({ csrfToken, callbackUrl: origin + '/vault/?setup=google' }),
   })
   readCookies(signIn)
   googleRedirect = new URL((await signIn.json()).url)
@@ -101,7 +101,7 @@ test('Google OAuth uses a CSRF check, a bound callback, and a private web sessio
     code: 'mock-google-code',
     state: googleRedirect.searchParams.get('state'),
   }), { headers: { Cookie: cookieHeader() } })
-  assert.equal(callback.headers.get('Location'), origin + '/vault/')
+  assert.equal(callback.headers.get('Location'), origin + '/vault/?setup=google')
   assert.equal(exchanges, 1)
   readCookies(callback)
   const session = await request('/api/auth/session', { headers: { Cookie: cookieHeader() } })

@@ -35,7 +35,9 @@ Create a Web application OAuth client in Google Cloud, then register `https://<y
 - `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` come from the Google OAuth client.
 - `AUTH_SECRET` is a private, randomly generated secret with at least 32 characters. Generate one with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`.
 
-Use the configured origin to test sign-in. Google sign-in creates a Hush web session for identity. The local vault still opens with its own master password. Cloud storage and account-based vault sync are currently unavailable. Vite serves both pages locally, and `vercel dev` provides the API routes.
+Use the configured origin to test sign-in. Google sign-in creates a Hush web session for identity. On the registration route, Hush offers a locally generated master password when creating a new vault. The user can copy it, replace it during setup, or change it in Settings. Cloud storage and account-based vault sync are currently unavailable. Vite serves the pages locally, and `vercel dev` provides the API routes.
+
+The standalone web vault supports optional passkey unlock in **Settings → Vault access** when the browser and authenticator support WebAuthn PRF. A passkey encrypts an additional local copy of the vault key in the browser's IndexedDB. This encrypted copy is omitted from backups and device transfers. The native extension vault uses its existing unlock flow.
 
 ### Enable emergency email recovery
 

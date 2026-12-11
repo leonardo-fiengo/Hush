@@ -19,6 +19,7 @@ import {
   EyeOff,
   FileKey2,
   FileUp,
+  Fingerprint,
   Folder,
   HardDrive,
   Heart,
@@ -54,6 +55,8 @@ import EmailRecoverySetup from './components/EmailRecoverySetup.jsx'
 import { openEmailRecoveryCode } from './lib/emailRecovery.js'
 import ImportView from './components/ImportView.jsx'
 import { LockScreen, RecoveryKeyDialog, RenewRecoveryKeyDialog } from './components/VaultAccess.jsx'
+import PasskeySetup from './components/PasskeySetup.jsx'
+import { canUseVaultPasskey } from './lib/passkey.js'
 import VaultSetup from './components/VaultSetup.jsx'
 import { useDialogFocus } from './components/useDialogFocus.js'
 import { sampleEntries } from './data/sampleVault.js'
@@ -696,7 +699,7 @@ function InstallAppCard({ installed, canInstall, onInstall }) {
   )
 }
 
-function SettingsView({ encrypted, autoLockMinutes, setAutoLockMinutes, clipboardClearSeconds, setClipboardClearSeconds, passwordHistoryLimit, setPasswordHistoryLimit, autofillSingleExact, setAutofillSingleExact, autoUpdateExactPasswords, setAutoUpdateExactPasswords, onExport, onRestoreFile, onChangePassword, hasRecoveryKey, onRenewRecoveryKey, onEmailRecovery, onLock, onProtect, onLogout, deviceLink, installApp }) {
+function SettingsView({ encrypted, autoLockMinutes, setAutoLockMinutes, clipboardClearSeconds, setClipboardClearSeconds, passwordHistoryLimit, setPasswordHistoryLimit, autofillSingleExact, setAutofillSingleExact, autoUpdateExactPasswords, setAutoUpdateExactPasswords, onExport, onRestoreFile, onChangePassword, hasRecoveryKey, onRenewRecoveryKey, onEmailRecovery, passkey, onLock, onProtect, onLogout, deviceLink, installApp }) {
   function chooseAutoLock(event) {
     const minutes = Number(event.target.value)
     if (minutes === 0 && !window.confirm('Never disables inactivity locking. Hush will remain unlocked until you explicitly lock it, the device locks, the extension reloads, or the browser restarts. Continue?')) {
@@ -721,6 +724,7 @@ function SettingsView({ encrypted, autoLockMinutes, setAutoLockMinutes, clipboar
           <label className="setting-row"><span><strong>Automatic exact-password updates</strong><small>After a clearly identified exact HTTPS login succeeds with a different password, update it and offer a short-lived encrypted Undo action.</small></span><select value={autoUpdateExactPasswords ? 'on' : 'off'} onChange={(event) => setAutoUpdateExactPasswords(event.target.value === 'on')}><option value="off">Off</option><option value="on">On</option></select></label>
           <button className="settings-action" type="button" onClick={encrypted ? onLock : onProtect}><Lock size={16} /> {encrypted ? 'Lock right now' : 'Create a protected vault'}<ArrowRight size={16} /></button>
           {encrypted && <button className="settings-action" type="button" onClick={onChangePassword}><KeyRound size={16} /> Change master password<ChevronRight size={16} /></button>}
+          {encrypted && passkey && <button className="settings-action" type="button" disabled={passkey.busy} onClick={passkey.enabled ? passkey.remove : passkey.enroll}><Fingerprint size={16} /> {passkey.enabled ? 'Remove passkey unlock' : 'Set up passkey unlock'}<ChevronRight size={16} /></button>}
           {encrypted && hasRecoveryKey && <button className="settings-action" type="button" onClick={onEmailRecovery}><Mail size={16} /> Set up email recovery<ChevronRight size={16} /></button>}
           {encrypted && <button className="settings-action" type="button" onClick={onRenewRecoveryKey}><FileKey2 size={16} /> {hasRecoveryKey ? 'Replace recovery key' : 'Create recovery key'}<ChevronRight size={16} /></button>}
           {encrypted && <button className="settings-action logout-action" type="button" onClick={onLogout}><LogOut size={16} /> Log out on this device<ChevronRight size={16} /></button>}
@@ -950,6 +954,8 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
   const [renewRecoveryOpen, setRenewRecoveryOpen] = useState(false)
   const [recoverOpen, setRecoverOpen] = useState(null)
   const [emailRecoveryOpen, setEmailRecoveryOpen] = useState(false)
+  const [passkeyOpen, setPasskeyOpen] = useState(false)
+  const [passkeyEnabled, setPasskeyEnabled] = useState(false)
   const [restoreFile, setRestoreFile] = useState(null)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [linkState, setLinkState] = useState({ state: 'idle', detail: '' })
@@ -971,6 +977,17 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
   const lastSessionTouchRef = useRef(0)
 
   const encrypted = status === 'unlocked'
+  const passkeySupported = runtime === 'web' && vaultApi === defaultVaultApi && canUseVaultPasskey()
+  const vaultId = envelope?.vaultId
+
+  useEffect(() => {
+    if (!passkeySupported || !['locked', 'unlocked'].includes(status)) return undefined
+    let active = true
+    void defaultVaultApi.hasVaultPasskey()
+      .then((enabled) => { if (active) setPasskeyEnabled(enabled) })
+      .catch(() => { if (active) setPasskeyEnabled(false) })
+    return () => { active = false }
+  }, [passkeySupported, status, vaultId])
   statusRef.current = status
 
   useEffect(() => {
@@ -1223,22 +1240,27 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
       setLockNotice('')
       setOnboardingOpen(false)
       setRecoveryKeyDisplay(created.recoveryKey || '')
+      if (runtime === 'web' && new URLSearchParams(location.search).get('setup') === 'google') {
+        const url = new URL(location.href)
+        url.searchParams.delete('setup')
+        history.replaceState(history.state, '', url.href)
+      }
       showToast('Encrypted vault created')
     } finally {
       setBusy(false)
     }
   }
 
-  async function unlock(password) {
+  async function unlock(password, withPasskey = false) {
     setBusy(true)
     try {
       await writeQueueRef.current.catch(() => {})
       const stored = await readStoredVault()
       const waiting = pendingIncomingRef.current
-      const receivingFirstVault = !stored && Boolean(waiting)
-      const opened = receivingFirstVault
-        ? await unlockVaultEnvelope(password, waiting)
-        : await unlockVault(password)
+      const receivingFirstVault = !withPasskey && !stored && Boolean(waiting)
+      const open = withPasskey ? defaultVaultApi.unlockVaultWithPasskey
+        : receivingFirstVault ? () => unlockVaultEnvelope(password, waiting) : () => unlockVault(password)
+      const opened = await open()
       if (receivingFirstVault) {
         await installTransferredVault(opened.envelope)
         pendingIncomingRef.current = null
@@ -1291,6 +1313,7 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
     committedEntriesRef.current = []
     setEnvelope(null)
     setEmailRecoveryOpen(false)
+    setPasskeyOpen(false)
     setEntries([])
     setSearch('')
     setSelectedId('')
@@ -1338,6 +1361,7 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
       setAutofillSingleExact(DEFAULT_PREFERENCES.autofillSingleExact)
       setAutoUpdateExactPasswords(DEFAULT_PREFERENCES.autoUpdateExactPasswords)
       setLogoutOpen(false)
+      setPasskeyEnabled(false)
       setRecoverOpen(null)
       setStatus('demo')
       setOnboardingOpen(true)
@@ -1554,6 +1578,38 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
     showToast(`${nextItems.length} secrets imported`)
   }
 
+  async function enablePasskey(password, signal) {
+    const session = sessionRef.current
+    setBusy(true)
+    try {
+      await writeQueueRef.current
+      if (session !== sessionRef.current || !envelopeRef.current) return
+      await defaultVaultApi.enableVaultPasskey(password, envelopeRef.current, signal)
+      if (session !== sessionRef.current) return
+      setPasskeyEnabled(true)
+      setPasskeyOpen(false)
+      showToast('Passkey unlock is ready on this browser')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function removePasskey() {
+    const session = sessionRef.current
+    setBusy(true)
+    try {
+      await writeQueueRef.current
+      if (session !== sessionRef.current || !envelopeRef.current) return
+      await defaultVaultApi.removeVaultPasskey(envelopeRef.current)
+      setPasskeyEnabled(false)
+      showToast('Passkey unlock removed from Hush')
+    } catch (error) {
+      showToast(error.message || 'Could not remove passkey unlock', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function updateMasterPassword(currentPassword, nextPassword) {
     setBusy(true)
     try {
@@ -1664,7 +1720,7 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
   }
 
   if (status === 'checking') return <div className="app-loading"><span className="brand-seal"><BrandMark /></span><i /></div>
-  if (status === 'locked') return <><LockScreen home={runtime === 'web' ? '/' : undefined} onUnlock={unlock} onRecover={setRecoverOpen} onLogout={() => setLogoutOpen(true)} busy={busy} notice={lockNotice} />{recoverOpen && <RecoverVaultDialog byEmail={recoverOpen === 'email'} onClose={() => setRecoverOpen(null)} onConfirm={recoverWithKey} busy={busy} />}{logoutOpen && <LogoutDialog onClose={() => setLogoutOpen(false)} onConfirm={logoutFromDevice} busy={busy} />}{toast && <div className={`toast ${toast.tone}`} role="status" key={toast.id}>{toast.tone === 'error' ? <AlertTriangle size={16} /> : <Check size={16} />}{toast.message}</div>}</>
+  if (status === 'locked') return <><LockScreen home={runtime === 'web' ? '/' : undefined} onUnlock={unlock} onUnlockWithPasskey={passkeySupported && passkeyEnabled ? () => unlock(null, true) : undefined} onRecover={setRecoverOpen} onLogout={() => setLogoutOpen(true)} busy={busy} notice={lockNotice} />{recoverOpen && <RecoverVaultDialog byEmail={recoverOpen === 'email'} onClose={() => setRecoverOpen(null)} onConfirm={recoverWithKey} busy={busy} />}{logoutOpen && <LogoutDialog onClose={() => setLogoutOpen(false)} onConfirm={logoutFromDevice} busy={busy} />}{toast && <div className={`toast ${toast.tone}`} role="status" key={toast.id}>{toast.tone === 'error' ? <AlertTriangle size={16} /> : <Check size={16} />}{toast.message}</div>}</>
 
   const settingUp = status === 'demo' && onboardingOpen
   return (
@@ -1672,6 +1728,8 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
       {settingUp && <VaultSetup
         onExplore={() => setOnboardingOpen(false)}
         onCreate={createEncryptedVault}
+        onCopy={copyValue}
+        googleRegistration={runtime === 'web' && new URLSearchParams(location.search).get('setup') === 'google'}
         onLink={() => { setOnboardingOpen(false); setView('settings') }}
         busy={busy}
         sampleCount={entries.filter((entry) => entry.id.startsWith('sample-')).length}
@@ -1684,7 +1742,7 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
           {view === 'vault' && <VaultView entries={entries} search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} selectedId={selectedId} setSelectedId={setSelectedId} searchRef={searchRef} onAdd={() => openEditor()} onEdit={(entry, quick) => quick ? quickUpdate(entry) : openEditor(entry)} onDelete={setDeleteTarget} onClearHistory={clearPasswordHistory} onCopy={copyValue} onUse={markEntryUsed} clipboardState={clipboardState} encrypted={encrypted} linkState={linkState} onSecurity={() => setView('security')} onHelp={() => showToast('Tip: press Ctrl or ⌘ + K to jump to search')} />}
           {view === 'security' && <SecurityView entries={entries} onBackToVault={(id) => { setSelectedId(id); setFilter('risk'); setView('vault') }} />}
           {view === 'import' && <ImportView entries={entries} onImport={importEntries} onProtect={() => setOnboardingOpen(true)} onDone={() => { setFilter('all'); setView('vault') }} encrypted={encrypted} />}
-          {view === 'settings' && <SettingsView encrypted={encrypted} autoLockMinutes={autoLockMinutes} setAutoLockMinutes={changeAutoLockMinutes} clipboardClearSeconds={clipboardClearSeconds} setClipboardClearSeconds={changeClipboardClearSeconds} passwordHistoryLimit={passwordHistoryLimit} setPasswordHistoryLimit={changePasswordHistoryLimit} autofillSingleExact={autofillSingleExact} setAutofillSingleExact={changeAutofillSingleExact} autoUpdateExactPasswords={autoUpdateExactPasswords} setAutoUpdateExactPasswords={changeAutoUpdateExactPasswords} onExport={exportArchive} onRestoreFile={chooseRestoreFile} onChangePassword={() => setChangePasswordOpen(true)} hasRecoveryKey={Boolean(envelope?.recovery)} onRenewRecoveryKey={() => setRenewRecoveryOpen(true)} onEmailRecovery={() => setEmailRecoveryOpen(true)} onLock={lockVault} onProtect={() => setOnboardingOpen(true)} onLogout={() => setLogoutOpen(true)} deviceLink={{ linkState, peerName, onCreateOffer: () => linkRef.current.createOffer(), onAcceptOffer: (code) => linkRef.current.acceptOffer(code), onAcceptAnswer: (code) => linkRef.current.acceptAnswer(code), onDisconnect: () => linkRef.current?.close() }} installApp={{ installed: appInstalled, canInstall: Boolean(installPrompt), onInstall: installCurrentApp }} />}
+          {view === 'settings' && <SettingsView encrypted={encrypted} autoLockMinutes={autoLockMinutes} setAutoLockMinutes={changeAutoLockMinutes} clipboardClearSeconds={clipboardClearSeconds} setClipboardClearSeconds={changeClipboardClearSeconds} passwordHistoryLimit={passwordHistoryLimit} setPasswordHistoryLimit={changePasswordHistoryLimit} autofillSingleExact={autofillSingleExact} setAutofillSingleExact={changeAutofillSingleExact} autoUpdateExactPasswords={autoUpdateExactPasswords} setAutoUpdateExactPasswords={changeAutoUpdateExactPasswords} onExport={exportArchive} onRestoreFile={chooseRestoreFile} onChangePassword={() => setChangePasswordOpen(true)} hasRecoveryKey={Boolean(envelope?.recovery)} onRenewRecoveryKey={() => setRenewRecoveryOpen(true)} onEmailRecovery={() => setEmailRecoveryOpen(true)} passkey={passkeySupported ? { enabled: passkeyEnabled, busy, enroll: () => setPasskeyOpen(true), remove: removePasskey } : null} onLock={lockVault} onProtect={() => setOnboardingOpen(true)} onLogout={() => setLogoutOpen(true)} deviceLink={{ linkState, peerName, onCreateOffer: () => linkRef.current.createOffer(), onAcceptOffer: (code) => linkRef.current.acceptOffer(code), onAcceptAnswer: (code) => linkRef.current.acceptAnswer(code), onDisconnect: () => linkRef.current?.close() }} installApp={{ installed: appInstalled, canInstall: Boolean(installPrompt), onInstall: installCurrentApp }} />}
         </div>
         <nav className="mobile-nav" aria-label="Mobile navigation">
           {navItems.slice(0, 2).map(({ id, label, icon: Icon }) => <button type="button" aria-current={view === id ? 'page' : undefined} className={view === id ? 'active' : ''} key={id} onClick={() => setView(id)}><Icon size={19} /><span>{label}</span></button>)}
@@ -1696,11 +1754,12 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
         {logoutOpen && <LogoutDialog onClose={() => setLogoutOpen(false)} onConfirm={logoutFromDevice} busy={busy} />}
         {changePasswordOpen && <ChangePasswordDialog onClose={() => setChangePasswordOpen(false)} onConfirm={updateMasterPassword} busy={busy} />}
         {restoreFile && <RestoreDialog file={restoreFile} replacing={encrypted} onClose={() => setRestoreFile(null)} onConfirm={restoreArchive} busy={busy} />}
+        {encrypted && passkeyOpen && <PasskeySetup onClose={() => setPasskeyOpen(false)} onEnable={enablePasskey} busy={busy} />}
         {encrypted && emailRecoveryOpen && <EmailRecoverySetup envelope={envelope} runtime={runtime} onClose={() => setEmailRecoveryOpen(false)} />}
         {renewRecoveryOpen && <RenewRecoveryKeyDialog replacing={Boolean(envelope?.recovery)} onClose={() => setRenewRecoveryOpen(false)} onConfirm={updateRecoveryKey} busy={busy} />}
         {recoveryKeyDisplay && <RecoveryKeyDialog recoveryKey={recoveryKeyDisplay} onCopy={copyValue} onClose={() => setRecoveryKeyDisplay('')} />}
-        {toast && <div className={`toast ${toast.tone}`} role="status" key={toast.id}>{toast.tone === 'error' ? <AlertTriangle size={16} /> : <Check size={16} />}{toast.message}</div>}
       </div>
+      {toast && <div className={`toast ${toast.tone}`} role="status" key={toast.id}>{toast.tone === 'error' ? <AlertTriangle size={16} /> : <Check size={16} />}{toast.message}</div>}
     </>
   )
 }

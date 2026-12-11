@@ -44,8 +44,8 @@ async function handle(request) {
       signIn: ({ profile }) => profile?.email_verified === true,
       session: ({ session }) => ({ user: { email: session.user.email }, expires: session.expires }),
       redirect: ({ url, baseUrl }) => {
-        const vault = new URL('/vault/', baseUrl).href
-        return url === vault || url === '/vault/' ? vault : new URL('/', baseUrl).href
+        const path = ['/vault/', '/vault/?setup=google'].find((allowed) => url === allowed || url === new URL(allowed, baseUrl).href)
+        return new URL(path || '/', baseUrl).href
       },
     },
   })

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AlertTriangle, ArrowRight, Check, Copy, Eye, EyeOff, FileKey2, KeyRound, LockKeyhole, LogOut, Mail, Smartphone } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Check, Copy, Eye, EyeOff, FileKey2, Fingerprint, KeyRound, LockKeyhole, LogOut, Mail, Smartphone } from 'lucide-react'
 import AccessLayout from './AccessLayout.jsx'
 import { useDialogFocus } from './useDialogFocus.js'
 
@@ -9,7 +9,7 @@ const lockedArt = {
   description: 'Only your master password or recovery key can open the encrypted vault on this device.',
 }
 
-export function LockScreen({ onUnlock, onRecover, onLogout, busy, notice, home }) {
+export function LockScreen({ onUnlock, onUnlockWithPasskey, onRecover, onLogout, busy, notice, home }) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [visible, setVisible] = useState(false)
@@ -21,6 +21,16 @@ export function LockScreen({ onUnlock, onRecover, onLogout, busy, notice, home }
       await onUnlock(password)
     } catch {
       setError('Couldn’t unlock this vault. Check your master password.')
+    }
+  }
+  async function usePasskey() {
+    setError('')
+    try {
+      await onUnlockWithPasskey()
+    } catch (failure) {
+      setError(failure.name === 'NotAllowedError'
+        ? 'The passkey prompt was canceled or unavailable. You can use your master password.'
+        : 'Couldn’t open this vault with its passkey. Use your master password.')
     }
   }
   return (
@@ -39,6 +49,7 @@ export function LockScreen({ onUnlock, onRecover, onLogout, busy, notice, home }
         {error && <p className="access-error" id="unlock-error" role="alert"><AlertTriangle size={16} /> {error}</p>}
         <button type="submit" className="access-primary" disabled={!password || busy}>{busy ? 'Unlocking…' : 'Unlock vault'} <ArrowRight size={19} aria-hidden="true" /></button>
       </form>
+      {onUnlockWithPasskey && <button className="access-passkey" type="button" disabled={busy} onClick={usePasskey}><Fingerprint size={18} aria-hidden="true" /> Unlock with a passkey</button>}
       <div className="access-links">
         <button type="button" disabled={busy} onClick={() => onRecover('email')}><Mail size={16} /> Recover by email</button>
         <button type="button" disabled={busy} onClick={() => onRecover('offline')}><FileKey2 size={16} /> Recover with saved key</button>
