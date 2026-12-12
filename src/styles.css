@@ -100,6 +100,14 @@ input:disabled {
 }
 
 .app-shell[hidden] { display: none; }
+.cloud-sync-account, .cloud-sync-status {
+  margin: 12px 0;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.cloud-sync-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cloud-sync-actions a { text-decoration: none; }
 
 .main-area {
   min-width: 0;

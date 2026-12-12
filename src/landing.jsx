@@ -28,7 +28,7 @@ const steps = [
 
 const questions = [
   ['Does signing in with Google open my vault?', 'Google verifies your identity. Your master password unlocks the vault on your device. Hush does not send vault secrets to Google or store them in Google Drive.'],
-  ['Where are my secrets stored?', 'Your encrypted vault is saved in this browser or in the Hush extension. You can download an encrypted .hush backup or link another device directly.'],
+  ['Where are my secrets stored?', 'This browser or the Hush extension saves a local encrypted vault. If you enable web sync, Hush also saves an encrypted copy to your account so you can open it on another device.'],
   ['What can the browser extension see?', 'The extension detects login fields on HTTPS pages and finds matching logins. A website receives a credential when Hush fills it. The extension requests no browsing-history permission.'],
   ['What happens if I forget my master password?', 'Use your saved recovery key and the encrypted vault to choose a new password. If you set up email recovery in advance, the emailed code works in the browser or extension profile you enrolled.'],
 ]

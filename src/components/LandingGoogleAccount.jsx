@@ -19,7 +19,7 @@ export default function LandingGoogleAccount({ callbackPath = '/' }) {
   useEffect(() => {
     const controller = new AbortController()
     authRequest('session', { signal: controller.signal })
-      .then((session) => setEmail(session?.user?.email || ''))
+      .then((session) => setEmail(session?.accountId ? session.user?.email || '' : ''))
       .catch(() => {})
     return () => controller.abort()
   }, [])
@@ -57,7 +57,7 @@ export default function LandingGoogleAccount({ callbackPath = '/' }) {
 
   return (
     <div className="landing-account">
-      {email ? <div className="landing-account-session"><span>Signed in as <strong>{email}</strong></span><button type="button" onClick={() => submit(true)} disabled={busy}>Sign out</button></div>
+      {email ? <div className="landing-account-session"><span>Signed in as <strong>{email}</strong></span><a href={callbackPath}>Continue to vault</a><button type="button" onClick={() => submit(true)} disabled={busy}>Sign out</button></div>
         : <button className="landing-google" type="button" onClick={() => submit()} disabled={busy}><img src="/google-g.png" width="18" height="18" alt="" />{busy ? 'Connecting…' : 'Continue with Google'}</button>}
       {notice && <p className="landing-notice" role="status">{notice}</p>}
     </div>

@@ -11,7 +11,7 @@ const registerArt = {
 const loginArt = {
   icon: LockKeyhole,
   title: 'Your vault stays locked',
-  description: 'After signing in, enter your master password to open your vault on this device.',
+  description: 'Sign in with the same Google account on each device, then enter your master password to open your synced vault.',
 }
 
 export default function AccountPage({ register }) {
@@ -22,7 +22,7 @@ export default function AccountPage({ register }) {
       art={register ? registerArt : loginArt}
       home="/"
       headerAction={<div className="access-header-nav"><span>{register ? 'Already have an account?' : 'New to Hush?'}</span><a className="access-header-action" href={register ? '/login' : '/register'}>{register ? 'Log in' : 'Create account'}</a></div>}>
-      <LandingGoogleAccount callbackPath={register ? '/vault/?setup=google' : '/vault/'} />
+      <LandingGoogleAccount callbackPath={register ? '/vault/?setup=google' : '/vault/?sync=account'} />
       <div className="access-divider">or use Hush locally</div>
       <a className="access-primary" href="/vault/">{register ? 'Set up a local vault' : 'Open your vault'} <ArrowRight size={19} aria-hidden="true" /></a>
       <VaultPrivacyNote>Your master password unlocks your vault separately.</VaultPrivacyNote>

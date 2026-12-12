@@ -104,6 +104,7 @@ function ExtensionAuthority({ extensionId, initialStatus }) {
         {!status.hasVault && localVault && <div className="authority-migration"><h2>Move your existing web vault</h2><p>Only its authenticated encrypted envelope is staged. Enter the master password in the extension window that opens.</p><button className="primary-button" type="button" disabled={busy} onClick={stageMigration}>Move encrypted vault <ArrowRight size={16} /></button></div>}
         {!status.hasVault && !localVault && <button className="primary-button" type="button" onClick={() => openManager()}>Create vault in extension <ArrowRight size={16} /></button>}
         {status.hasVault && <button className="primary-button" type="button" onClick={() => openManager()}>Open Hush <ArrowRight size={16} /></button>}
+        <p><a href="/login">Sign in to a synced web vault</a></p>
         {conflict && <div className="authority-warning"><h2>Old web copy detected</h2><p>The extension is authoritative. Verify it first, then download or remove the disconnected encrypted web copy.</p><div><button type="button" onClick={exportLegacy}><Download size={15} /> Download backup</button><button type="button" disabled={busy} onClick={removeLegacy}><Trash2 size={15} /> Remove old copy</button></div></div>}
         {notice && <p className="authority-notice" role="status">{notice}</p>}
       </section>
@@ -112,14 +113,20 @@ function ExtensionAuthority({ extensionId, initialStatus }) {
 }
 
 export default function HushRoot() {
+  const [cloudMode] = useState(() => {
+    const query = new URLSearchParams(location.search)
+    return query.get('sync') === 'account' || query.get('setup') === 'google'
+  })
   const [authority, setAuthority] = useState(undefined)
 
   useEffect(() => {
+    if (cloudMode) return undefined
     let active = true
     void detectExtensionAuthority().then((result) => { if (active) setAuthority(result) })
     return () => { active = false }
-  }, [])
+  }, [cloudMode])
 
+  if (cloudMode) return <App cloudMode />
   if (authority === undefined) return <div className="app-loading"><i /></div>
   if (!authority) return <App />
   return <ExtensionAuthority extensionId={authority.extensionId} initialStatus={authority.status} />

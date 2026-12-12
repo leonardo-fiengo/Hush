@@ -35,7 +35,15 @@ Create a Web application OAuth client in Google Cloud, then register `https://<y
 - `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` come from the Google OAuth client.
 - `AUTH_SECRET` is a private, randomly generated secret with at least 32 characters. Generate one with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`.
 
-Use the configured origin to test sign-in. Google sign-in creates a Hush web session for identity. On the registration route, Hush offers a locally generated master password when creating a new vault. The user can copy it, replace it during setup, or change it in Settings. Cloud storage and account-based vault sync are currently unavailable. Vite serves the pages locally, and `vercel dev` provides the API routes.
+Use the configured origin to test sign-in. Google sign-in creates a Hush web session for identity. On the registration route, Hush offers a locally generated master password when creating a new vault. The user can copy it, replace it during setup, or change it in Settings. Vite serves the pages locally, and `vercel dev` provides the API routes.
+
+### Enable Neon cloud sync
+
+Connect Neon to the Hush project through Vercel and set the server-side `DATABASE_URL` for the deployment. Apply [the schema](db/cloud-vaults.sql) in the Neon SQL Editor or run `npm run db:migrate` with that database connection in the environment. Deploy the application after the schema is ready. Sign in again if the browser has a session created before the cloud sync update.
+
+For an existing web vault, sign in with Google, unlock the vault, and select **Settings → Cloud sync → Enable cloud sync**. New vaults created after Google sign-in enable sync during setup. On another device, open the Hush website, sign in with the same Google account, and enter the master password. Neon stores the encrypted Hush envelope and revision information. Each device opens the vault and caches its own encrypted copy. Passkeys remain local to the browser. The browser extension continues to use its own local vault.
+
+If offline changes diverge, save a local encrypted backup, then use **Download cloud copy** and **Restore .hush** to continue from the cloud copy. The app preserves both copies until the user chooses one.
 
 The standalone web vault supports optional passkey unlock in **Settings → Vault access** when the browser and authenticator support WebAuthn PRF. A passkey encrypts an additional local copy of the vault key in the browser's IndexedDB. This encrypted copy is omitted from backups and device transfers. The native extension vault uses its existing unlock flow.
 

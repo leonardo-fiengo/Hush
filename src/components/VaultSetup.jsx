@@ -10,7 +10,7 @@ const art = {
   description: 'Keep passwords, API keys, access codes, and private values together on this device.',
 }
 
-export default function VaultSetup({ onExplore, onCreate, onCopy, onLink, busy, sampleCount, home, googleRegistration }) {
+export default function VaultSetup({ onExplore, onCreate, onCopy, onLink, busy, sampleCount, home, cloudAccount, googleRegistration }) {
   const [keepSamples, setKeepSamples] = useState(true)
   const [issue, setIssue] = useState(null)
   const [health, setHealth] = useState(null)
@@ -93,7 +93,9 @@ export default function VaultSetup({ onExplore, onCreate, onCopy, onLink, busy, 
         {issue && <p className="access-error" id="create-password-error" role="alert"><AlertTriangle size={16} /> {issue.message}</p>}
         <button type="submit" className="access-primary" disabled={busy || !canEncrypt || Boolean(generated && !savedSuggestion)}>{busy ? 'Encrypting locally…' : 'Create encrypted vault'} <ArrowRight size={19} aria-hidden="true" /></button>
       </form>
-      <div className="access-links"><button type="button" onClick={onLink} disabled={busy}><Link2 size={16} aria-hidden="true" /> Link another device</button></div>
+      {onLink && <div className="access-links"><button type="button" onClick={onLink} disabled={busy}><Link2 size={16} aria-hidden="true" /> Link another device</button></div>}
+      {home && !cloudAccount && <div className="access-links"><a href="/login">Sign in to open a synced vault</a></div>}
+      {cloudAccount && <VaultPrivacyNote>Hush saves an encrypted copy to your Google-linked Hush account.</VaultPrivacyNote>}
       <VaultPrivacyNote>Hush gives you a recovery key to save offline.</VaultPrivacyNote>
     </AccessLayout>
   )

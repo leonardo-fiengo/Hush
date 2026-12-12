@@ -56,6 +56,8 @@ import { openEmailRecoveryCode } from './lib/emailRecovery.js'
 import ImportView from './components/ImportView.jsx'
 import { LockScreen, RecoveryKeyDialog, RenewRecoveryKeyDialog } from './components/VaultAccess.jsx'
 import PasskeySetup from './components/PasskeySetup.jsx'
+import CloudSyncCard from './components/CloudSyncCard.jsx'
+import { cloudSyncAction, fetchCloudVault, forgetCloudBinding, readCloudBinding, saveCloudBinding, uploadCloudVault } from './lib/cloudVault.js'
 import { canUseVaultPasskey } from './lib/passkey.js'
 import VaultSetup from './components/VaultSetup.jsx'
 import { useDialogFocus } from './components/useDialogFocus.js'
@@ -699,7 +701,7 @@ function InstallAppCard({ installed, canInstall, onInstall }) {
   )
 }
 
-function SettingsView({ encrypted, autoLockMinutes, setAutoLockMinutes, clipboardClearSeconds, setClipboardClearSeconds, passwordHistoryLimit, setPasswordHistoryLimit, autofillSingleExact, setAutofillSingleExact, autoUpdateExactPasswords, setAutoUpdateExactPasswords, onExport, onRestoreFile, onChangePassword, hasRecoveryKey, onRenewRecoveryKey, onEmailRecovery, passkey, onLock, onProtect, onLogout, deviceLink, installApp }) {
+function SettingsView({ encrypted, autoLockMinutes, setAutoLockMinutes, clipboardClearSeconds, setClipboardClearSeconds, passwordHistoryLimit, setPasswordHistoryLimit, autofillSingleExact, setAutofillSingleExact, autoUpdateExactPasswords, setAutoUpdateExactPasswords, onExport, onRestoreFile, onChangePassword, hasRecoveryKey, onRenewRecoveryKey, onEmailRecovery, passkey, onLock, onProtect, onLogout, deviceLink, cloud, installApp }) {
   function chooseAutoLock(event) {
     const minutes = Number(event.target.value)
     if (minutes === 0 && !window.confirm('Never disables inactivity locking. Hush will remain unlocked until you explicitly lock it, the device locks, the extension reloads, or the browser restarts. Continue?')) {
@@ -713,7 +715,7 @@ function SettingsView({ encrypted, autoLockMinutes, setAutoLockMinutes, clipboar
     <main className="settings-view page-enter">
       <header className="page-heading"><div><p className="eyebrow"><Settings size={14} /> Vault preferences</p><h1>Fewer switches.<br /><em>Better defaults.</em></h1><p className="heading-copy">Security choices should be understandable, not a maze of fine print.</p></div></header>
       <div className="settings-layout">
-        <DeviceSyncCard encrypted={encrypted} {...deviceLink} />
+        {cloud ? <CloudSyncCard encrypted={encrypted} cloud={cloud} /> : <DeviceSyncCard encrypted={encrypted} {...deviceLink} />}
         <InstallAppCard {...installApp} />
         <section className="settings-card">
           <div className="settings-card-title"><span><LockKeyhole size={20} /></span><div><h2>Vault access</h2><p>Lock this vault, or remove its local copy to switch vaults.</p></div></div>
@@ -912,7 +914,7 @@ function RestoreDialog({ file, replacing, onClose, onConfirm, busy }) {
   return <div className="modal-backdrop"><form ref={dialogRef} className="confirm-dialog credential-dialog modal-enter" onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="restore-title"><span className="safe-mark"><FileUp size={22} /></span><p className="eyebrow">Authenticated restore</p><h2 id="restore-title">Restore {file.name}</h2><p>Hush will authenticate the encrypted backup before storing it. No plaintext is imported from an unauthenticated file.</p><label className="input-field"><span>Backup master password</span><input autoFocus type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" /></label>{replacing && <label className="input-field"><span>Type REPLACE to overwrite this device’s local vault</span><input value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoComplete="off" spellCheck="false" /></label>}{error && <p className="inline-error" role="alert"><AlertTriangle size={15} /> {error}</p>}<div className="confirm-actions"><button type="button" className="secondary-button" onClick={onClose} disabled={busy}>Cancel</button><button type="submit" className="primary-button" disabled={busy || !ready}>{busy ? 'Authenticating…' : 'Restore encrypted vault'}</button></div></form></div>
 }
 
-export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
+export default function App({ vaultApi = defaultVaultApi, runtime = 'web', cloudMode = false }) {
   const {
     changeMasterPassword,
     createVault,
@@ -974,6 +976,13 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
   const linkRef = useRef(null)
   const statusRef = useRef(status)
   const pendingIncomingRef = useRef(null)
+  const cloudRestoreRef = useRef(null)
+  const cloudAccountRef = useRef(null)
+  const cloudRunningRef = useRef(false)
+  const cloudGenerationRef = useRef(0)
+  const [cloudBinding, setCloudBinding] = useState(() => runtime === 'web' ? readCloudBinding() : null)
+  const [cloudState, setCloudState] = useState({})
+  const [cloudStartError, setCloudStartError] = useState('')
   const lastSessionTouchRef = useRef(0)
 
   const encrypted = status === 'unlocked'
@@ -1016,14 +1025,27 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
           setStatus('locked')
           return
         }
+        if (cloudMode) {
+          const cloud = await fetchCloudVault()
+          if (!active) return
+          if (!cloud) throw new Error('Sign in with Google again to open your cloud vault.')
+          cloudAccountRef.current = cloud.accountId
+          if (cloud.envelope) {
+            cloudRestoreRef.current = cloud
+            setLockNotice('Cloud vault found. Enter your master password to open it on this device.')
+            setStatus('locked')
+            return
+          }
+        }
         const demoEntries = normalizePasswordDates(sampleEntries)
         entriesRef.current = demoEntries
         committedEntriesRef.current = demoEntries
         setEntries(demoEntries)
         setStatus('demo')
         setOnboardingOpen(true)
-      } catch {
+      } catch (error) {
         if (!active) return
+        if (cloudMode) setCloudStartError(error.message)
         const demoEntries = normalizePasswordDates(sampleEntries)
         entriesRef.current = demoEntries
         committedEntriesRef.current = demoEntries
@@ -1033,7 +1055,7 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
       }
     })()
     return () => { active = false }
-  }, [vaultApi])
+  }, [vaultApi, cloudMode])
 
   useEffect(() => {
     function handleShortcut(event) {
@@ -1124,6 +1146,7 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
   }, [])
 
   useEffect(() => {
+    if (runtime === 'web') return undefined
     const deviceLink = createDeviceLink({
       onState: setLinkState,
       onPeer: setPeerName,
@@ -1134,11 +1157,27 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
       deviceLink.close(false)
       linkRef.current = null
     }
-  }, [])
+  }, [runtime])
 
   useEffect(() => {
     if (encrypted && envelope) linkRef.current?.shareEnvelope(envelope)
   }, [encrypted, envelope])
+
+  useEffect(() => {
+    if (!encrypted || !cloudBinding || cloudBinding.vaultId !== vaultId) return undefined
+    const refresh = () => {
+      if (document.visibilityState !== 'hidden' && navigator.onLine) void syncCloud()
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 15000)
+    window.addEventListener('online', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('online', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [encrypted, cloudBinding?.vaultId, vaultId, envelope?.sync?.changeId])
 
   function showToast(message, tone = 'success') {
     setToast({ message, tone, id: Date.now() })
@@ -1157,6 +1196,87 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
 
   function currentPreferences(overrides = {}) {
     return normalizePreferences({ autoLockMinutes, clipboardClearSeconds, passwordHistoryLimit, autofillSingleExact, autoUpdateExactPasswords, ...overrides })
+  }
+
+  async function applyCloudUpdate(local, remote, session, accountId) {
+    const operation = writeQueueRef.current.catch(() => {}).then(async () => {
+      const key = dataKeyRef.current
+      if (session !== sessionRef.current || !key || envelopeRef.current?.sync?.changeId !== local.sync.changeId
+        || entriesRef.current !== committedEntriesRef.current) return false
+      const payload = await openVaultEnvelope(key, remote)
+      if (session !== sessionRef.current || entriesRef.current !== committedEntriesRef.current) return false
+      cloudGenerationRef.current += 1
+      await applyTransferredVault(local, remote)
+      if (session === sessionRef.current) {
+        const items = normalizePasswordDates(payload.items)
+        envelopeRef.current = remote
+        committedEntriesRef.current = items
+        entriesRef.current = items
+        setEnvelope(remote)
+        setEntries(items)
+        applyPreferences(payload.preferences)
+        setSelectedId((id) => items.some((item) => item.id === id) ? id : items[0]?.id || '')
+      }
+      setCloudBinding(saveCloudBinding(accountId, remote, true))
+      return true
+    })
+    writeQueueRef.current = operation.catch(() => {})
+    return operation
+  }
+
+  async function syncCloud(enable = false) {
+    if (cloudRunningRef.current || statusRef.current !== 'unlocked') return
+    const session = sessionRef.current
+    cloudRunningRef.current = true
+    setCloudState((current) => ({ ...current, busy: true }))
+    try {
+      const cloud = await fetchCloudVault()
+      if (!cloud) throw new Error('Sign in with Google on the Log in page to sync this vault.')
+      const local = await readStoredVault()
+      if (session !== sessionRef.current || !local || local.format !== defaultVaultApi.FORMAT
+        || envelopeRef.current?.sync?.changeId !== local.sync.changeId) return
+      const binding = readCloudBinding()
+      if (binding && binding.accountId !== cloud.accountId) {
+        throw new Error('This browser is linked to a different Google account. Sign in with that account, or stop syncing this browser first.')
+      }
+      if (!enable && binding?.vaultId !== local.vaultId) return
+      const action = cloudSyncAction(local, cloud.envelope, binding?.vaultId === local.vaultId ? binding.changeId : null)
+      if (action === 'conflict') {
+        setCloudState({ email: cloud.email, message: 'Sync paused because the local and cloud vaults differ. Save a local backup before restoring the cloud copy.', remoteArchive: cloud.envelope })
+        return
+      }
+      if (action === 'download') {
+        if (!(await applyCloudUpdate(local, cloud.envelope, session, cloud.accountId))) return
+      } else {
+        if (action === 'upload' && !(await uploadCloudVault(cloud.accountId, local, cloud.envelope))) {
+          setCloudState({ email: cloud.email, message: 'The cloud changed while saving. Sync again to check both copies.' })
+          return
+        }
+        setCloudBinding(saveCloudBinding(cloud.accountId, local, true))
+      }
+      setCloudState({ email: cloud.email, message: 'Encrypted vault synced.' })
+    } catch (error) {
+      setCloudState({ message: error.message || 'Could not sync your encrypted vault.' })
+    } finally {
+      cloudRunningRef.current = false
+      setCloudState((current) => ({ ...current, busy: false }))
+    }
+  }
+
+  function disconnectCloud() {
+    forgetCloudBinding()
+    setCloudBinding(null)
+    setCloudState({ message: 'Sync is off on this browser. Your cloud copy is still available on other devices.' })
+  }
+
+  function downloadCloudCopy() {
+    if (!cloudState.remoteArchive) return
+    const url = URL.createObjectURL(new Blob([serializeEnvelope(cloudState.remoteArchive)], { type: 'application/json' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'hush-cloud-backup.hush'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
   async function handleIncomingEnvelope(incoming) {
@@ -1240,9 +1360,17 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
       setLockNotice('')
       setOnboardingOpen(false)
       setRecoveryKeyDisplay(created.recoveryKey || '')
+      if (cloudAccountRef.current) {
+        try {
+          setCloudBinding(saveCloudBinding(cloudAccountRef.current, created.envelope, false))
+        } catch {
+          setCloudState({ message: 'Cloud sync could not be enabled. Your vault was created locally.' })
+        }
+      }
       if (runtime === 'web' && new URLSearchParams(location.search).get('setup') === 'google') {
         const url = new URL(location.href)
         url.searchParams.delete('setup')
+        url.searchParams.set('sync', 'account')
         history.replaceState(history.state, '', url.href)
       }
       showToast('Encrypted vault created')
@@ -1256,14 +1384,34 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
     try {
       await writeQueueRef.current.catch(() => {})
       const stored = await readStoredVault()
-      const waiting = pendingIncomingRef.current
+      let cloud = cloudRestoreRef.current
+      if (cloud && navigator.onLine) {
+        const latest = await fetchCloudVault().catch(() => null)
+        if (latest?.accountId === cloud.accountId && sameVault(latest.envelope, cloud.envelope)
+          && latest.envelope.revision >= cloud.envelope.revision) cloud = latest
+      }
+      const waiting = cloud?.envelope || pendingIncomingRef.current
       const receivingFirstVault = !withPasskey && !stored && Boolean(waiting)
-      const open = withPasskey ? defaultVaultApi.unlockVaultWithPasskey
+      let newerCloud
+      const binding = runtime === 'web' ? readCloudBinding() : null
+      if (!withPasskey && navigator.onLine && stored && binding && binding.vaultId === stored.vaultId && binding.changeId === stored.sync?.changeId) {
+        const remote = await fetchCloudVault().catch(() => null)
+        if (remote?.accountId === binding.accountId && cloudSyncAction(stored, remote.envelope, binding.changeId) === 'download') {
+          newerCloud = remote.envelope
+        }
+      }
+      const open = withPasskey ? defaultVaultApi.unlockVaultWithPasskey : newerCloud ? () => unlockVaultEnvelope(password, newerCloud)
         : receivingFirstVault ? () => unlockVaultEnvelope(password, waiting) : () => unlockVault(password)
       const opened = await open()
+      if (newerCloud) {
+        await applyTransferredVault(stored, opened.envelope)
+        setCloudBinding(saveCloudBinding(binding.accountId, opened.envelope, true))
+      }
       if (receivingFirstVault) {
         await installTransferredVault(opened.envelope)
         pendingIncomingRef.current = null
+        cloudRestoreRef.current = null
+        if (cloud) setCloudBinding(saveCloudBinding(cloud.accountId, opened.envelope, true))
       }
       let nextEnvelope = opened.envelope
       let nextPayload = opened.payload
@@ -1329,6 +1477,7 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
     try {
       await writeQueueRef.current.catch(() => {})
       await deleteStoredVault()
+      if (runtime === 'web') disconnectCloud()
       const copiedValue = copiedValueRef.current
       copiedValueRef.current = ''
       setClipboardState(null)
@@ -1365,6 +1514,7 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
       setRecoverOpen(null)
       setStatus('demo')
       setOnboardingOpen(true)
+      if (cloudMode) location.assign('/login')
     } catch (error) {
       showToast(mutationErrorMessage(error, 'Could not remove the vault from this device.'), 'error')
     } finally {
@@ -1374,9 +1524,11 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
 
   async function queueEncryptedSnapshot(nextEntries, preferences = currentPreferences()) {
     const session = sessionRef.current
+    const generation = cloudGenerationRef.current
     const key = dataKeyRef.current
     const operation = writeQueueRef.current.catch(() => {}).then(async () => {
       if (session !== sessionRef.current || !key || !envelopeRef.current) return false
+      if (generation !== cloudGenerationRef.current) throw new Error('Cloud changes arrived first. Try your edit again.')
       const payload = { schemaVersion: 2, items: nextEntries, preferences: normalizePreferences(preferences) }
       const nextEnvelope = await persistVault(key, envelopeRef.current, payload)
       if (session !== sessionRef.current) return false
@@ -1719,6 +1871,7 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
     }
   }
 
+  if (cloudStartError) return <main className="authority-shell"><section className="authority-card"><h1>Couldn?t open cloud sync</h1><p role="status">{cloudStartError}</p><div className="cloud-sync-actions"><a className="primary-button" href="/login">Sign in</a><button type="button" className="secondary-button" onClick={() => location.reload()}>Try again</button><a className="secondary-button" href="/vault/">Open local vault</a></div></section></main>
   if (status === 'checking') return <div className="app-loading"><span className="brand-seal"><BrandMark /></span><i /></div>
   if (status === 'locked') return <><LockScreen home={runtime === 'web' ? '/' : undefined} onUnlock={unlock} onUnlockWithPasskey={passkeySupported && passkeyEnabled ? () => unlock(null, true) : undefined} onRecover={setRecoverOpen} onLogout={() => setLogoutOpen(true)} busy={busy} notice={lockNotice} />{recoverOpen && <RecoverVaultDialog byEmail={recoverOpen === 'email'} onClose={() => setRecoverOpen(null)} onConfirm={recoverWithKey} busy={busy} />}{logoutOpen && <LogoutDialog onClose={() => setLogoutOpen(false)} onConfirm={logoutFromDevice} busy={busy} />}{toast && <div className={`toast ${toast.tone}`} role="status" key={toast.id}>{toast.tone === 'error' ? <AlertTriangle size={16} /> : <Check size={16} />}{toast.message}</div>}</>
 
@@ -1729,8 +1882,9 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
         onExplore={() => setOnboardingOpen(false)}
         onCreate={createEncryptedVault}
         onCopy={copyValue}
+        cloudAccount={Boolean(cloudAccountRef.current)}
         googleRegistration={runtime === 'web' && new URLSearchParams(location.search).get('setup') === 'google'}
-        onLink={() => { setOnboardingOpen(false); setView('settings') }}
+        onLink={runtime === 'web' ? undefined : () => { setOnboardingOpen(false); setView('settings') }}
         busy={busy}
         sampleCount={entries.filter((entry) => entry.id.startsWith('sample-')).length}
         home={runtime === 'web' ? '/' : undefined}
@@ -1742,7 +1896,7 @@ export default function App({ vaultApi = defaultVaultApi, runtime = 'web' }) {
           {view === 'vault' && <VaultView entries={entries} search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} selectedId={selectedId} setSelectedId={setSelectedId} searchRef={searchRef} onAdd={() => openEditor()} onEdit={(entry, quick) => quick ? quickUpdate(entry) : openEditor(entry)} onDelete={setDeleteTarget} onClearHistory={clearPasswordHistory} onCopy={copyValue} onUse={markEntryUsed} clipboardState={clipboardState} encrypted={encrypted} linkState={linkState} onSecurity={() => setView('security')} onHelp={() => showToast('Tip: press Ctrl or ⌘ + K to jump to search')} />}
           {view === 'security' && <SecurityView entries={entries} onBackToVault={(id) => { setSelectedId(id); setFilter('risk'); setView('vault') }} />}
           {view === 'import' && <ImportView entries={entries} onImport={importEntries} onProtect={() => setOnboardingOpen(true)} onDone={() => { setFilter('all'); setView('vault') }} encrypted={encrypted} />}
-          {view === 'settings' && <SettingsView encrypted={encrypted} autoLockMinutes={autoLockMinutes} setAutoLockMinutes={changeAutoLockMinutes} clipboardClearSeconds={clipboardClearSeconds} setClipboardClearSeconds={changeClipboardClearSeconds} passwordHistoryLimit={passwordHistoryLimit} setPasswordHistoryLimit={changePasswordHistoryLimit} autofillSingleExact={autofillSingleExact} setAutofillSingleExact={changeAutofillSingleExact} autoUpdateExactPasswords={autoUpdateExactPasswords} setAutoUpdateExactPasswords={changeAutoUpdateExactPasswords} onExport={exportArchive} onRestoreFile={chooseRestoreFile} onChangePassword={() => setChangePasswordOpen(true)} hasRecoveryKey={Boolean(envelope?.recovery)} onRenewRecoveryKey={() => setRenewRecoveryOpen(true)} onEmailRecovery={() => setEmailRecoveryOpen(true)} passkey={passkeySupported ? { enabled: passkeyEnabled, busy, enroll: () => setPasskeyOpen(true), remove: removePasskey } : null} onLock={lockVault} onProtect={() => setOnboardingOpen(true)} onLogout={() => setLogoutOpen(true)} deviceLink={{ linkState, peerName, onCreateOffer: () => linkRef.current.createOffer(), onAcceptOffer: (code) => linkRef.current.acceptOffer(code), onAcceptAnswer: (code) => linkRef.current.acceptAnswer(code), onDisconnect: () => linkRef.current?.close() }} installApp={{ installed: appInstalled, canInstall: Boolean(installPrompt), onInstall: installCurrentApp }} />}
+          {view === 'settings' && <SettingsView encrypted={encrypted} autoLockMinutes={autoLockMinutes} setAutoLockMinutes={changeAutoLockMinutes} clipboardClearSeconds={clipboardClearSeconds} setClipboardClearSeconds={changeClipboardClearSeconds} passwordHistoryLimit={passwordHistoryLimit} setPasswordHistoryLimit={changePasswordHistoryLimit} autofillSingleExact={autofillSingleExact} setAutofillSingleExact={changeAutofillSingleExact} autoUpdateExactPasswords={autoUpdateExactPasswords} setAutoUpdateExactPasswords={changeAutoUpdateExactPasswords} onExport={exportArchive} onRestoreFile={chooseRestoreFile} onChangePassword={() => setChangePasswordOpen(true)} hasRecoveryKey={Boolean(envelope?.recovery)} onRenewRecoveryKey={() => setRenewRecoveryOpen(true)} onEmailRecovery={() => setEmailRecoveryOpen(true)} passkey={passkeySupported ? { enabled: passkeyEnabled, busy, enroll: () => setPasskeyOpen(true), remove: removePasskey } : null} onLock={lockVault} onProtect={() => setOnboardingOpen(true)} onLogout={() => setLogoutOpen(true)} cloud={runtime === 'web' ? { enabled: cloudBinding?.vaultId === vaultId && Boolean(cloudBinding), linked: Boolean(cloudBinding), state: cloudState, sync: () => syncCloud(), enable: () => syncCloud(true), disconnect: disconnectCloud, download: downloadCloudCopy } : null} deviceLink={{ linkState, peerName, onCreateOffer: () => linkRef.current.createOffer(), onAcceptOffer: (code) => linkRef.current.acceptOffer(code), onAcceptAnswer: (code) => linkRef.current.acceptAnswer(code), onDisconnect: () => linkRef.current?.close() }} installApp={{ installed: appInstalled, canInstall: Boolean(installPrompt), onInstall: installCurrentApp }} />}
         </div>
         <nav className="mobile-nav" aria-label="Mobile navigation">
           {navItems.slice(0, 2).map(({ id, label, icon: Icon }) => <button type="button" aria-current={view === id ? 'page' : undefined} className={view === id ? 'active' : ''} key={id} onClick={() => setView(id)}><Icon size={19} /><span>{label}</span></button>)}

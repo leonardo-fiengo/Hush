@@ -74,6 +74,7 @@
 .access-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 15px; margin-top: 13px; }
 .access-links button { display: inline-flex; align-items: center; min-height: 34px; gap: 6px; padding: 0; border: 0; background: transparent; color: #4b2bbd; font-size: 12px; font-weight: 800; }
 .access-links button:hover:not(:disabled) { text-decoration: underline; }
+.access-links a { display: inline-flex; align-items: center; min-height: 34px; color: #4b2bbd; font-size: 12px; font-weight: 800; text-decoration: underline; }
 .access-footer { display: flex; align-items: center; gap: 8px; color: var(--access-muted); font-size: 12px; }
 .access-footer svg { flex: none; color: #6b50af; }
 .access-page :is(a, button, input):focus-visible { outline: 2px solid var(--access-violet); outline-offset: 3px; }

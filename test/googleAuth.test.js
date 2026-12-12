@@ -105,7 +105,9 @@ test('Google OAuth uses a CSRF check, a bound callback, and a private web sessio
   assert.equal(exchanges, 1)
   readCookies(callback)
   const session = await request('/api/auth/session', { headers: { Cookie: cookieHeader() } })
-  assert.deepEqual((await session.json()).user, { email: 'member@example.test' })
+  const identity = await session.json()
+  assert.deepEqual(identity.user, { email: 'member@example.test' })
+  assert.match(identity.accountId, /^[a-f0-9]{64}$/u)
   assert.equal(session.headers.get('Cache-Control'), 'no-store')
   readCookies(session)
 

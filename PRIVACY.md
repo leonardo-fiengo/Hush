@@ -16,7 +16,7 @@ When a user explicitly asks to unlock from a website field, Hush may keep a two-
 
 The Hush website serves the public landing page and the local vault. Its extension bridge can read status, open an extension-owned page, and stage an encrypted migration envelope. Vault plaintext, master passwords, usable vault keys, generated passwords, and credential URLs stay on the device.
 
-Optional Google sign-in exchanges an authorization code with Google to verify the account ID and email address. Hush keeps this identity in an encrypted session cookie. The sign-in flow requests no Google Drive access, and vault storage remains local.
+Optional Google sign-in exchanges an authorization code with Google to verify the account ID and email address. Hush keeps this identity in an encrypted session cookie. When cloud sync is enabled, Neon stores the encrypted web vault envelope, a hash derived from the Google account ID, and revision metadata. The browser keeps an encrypted local copy and decrypts it on the device. Clearing browser storage or stopping sync leaves the cloud copy in Neon. Google sign-in requests no Google Drive access.
 
 Optional email recovery sends a device-encrypted recovery code and the deployment's configured mailbox address to Resend for delivery. The browser or extension profile retains the non-extractable key needed to use that code. Hush never sends the plaintext recovery key, the device key, or the master password to Resend.
 
@@ -49,7 +49,7 @@ Hush writes a value to the clipboard only after a user clicks Copy. It attempts 
 
 Encrypted data remains on a device until the user removes the local vault, clears browser/extension storage, or uninstalls the extension. Password history retention is configurable and can be deleted from the vault. The unlocked extension session is removed on explicit lock, configured inactivity, device lock, extension reload/update, or browser-profile restart. Pending captures and multi-step context have short authenticated expiries, survive ordinary service-worker sleep only as ciphertext, and are discarded on lock, tab closure, expiry, unrelated navigation, extension reload, or browser-profile restart. Unlock-routing metadata expires after two minutes and is cleared on any originating-tab navigation or reload.
 
-Hush has no account database. Signing out clears the web session cookie. If account storage or synchronization is introduced, this policy must document retention, deletion, subprocessors, and data-subject request handling before launch.
+Signing out clears the web session cookie. Neon retains the encrypted cloud copy until the deployment operator deletes it. A public deployment must document its retention and deletion process before launch.
 
 ## Backups
 

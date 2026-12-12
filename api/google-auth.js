@@ -1,5 +1,6 @@
 import { Auth } from '@auth/core'
 import Google from '@auth/core/providers/google'
+import { createHash } from 'node:crypto'
 
 const paths = new Set(['csrf', 'session', 'signin/google', 'callback/google', 'signout'])
 
@@ -42,9 +43,17 @@ async function handle(request) {
     session: { strategy: 'jwt', maxAge: 8 * 60 * 60 },
     callbacks: {
       signIn: ({ profile }) => profile?.email_verified === true,
-      session: ({ session }) => ({ user: { email: session.user.email }, expires: session.expires }),
+      jwt: ({ token, account }) => {
+        if (account?.provider === 'google' && account.providerAccountId) {
+          token.cloudAccountId = createHash('sha256').update('google:' + account.providerAccountId).digest('hex')
+        }
+        return token
+      },
+      session: ({ session, token }) => ({
+        user: { email: session.user.email }, expires: session.expires, accountId: token.cloudAccountId,
+      }),
       redirect: ({ url, baseUrl }) => {
-        const path = ['/vault/', '/vault/?setup=google'].find((allowed) => url === allowed || url === new URL(allowed, baseUrl).href)
+        const path = ['/vault/', '/vault/?setup=google', '/vault/?sync=account'].find((allowed) => url === allowed || url === new URL(allowed, baseUrl).href)
         return new URL(path || '/', baseUrl).href
       },
     },
@@ -52,6 +61,13 @@ async function handle(request) {
   const headers = new Headers(response.headers)
   headers.set('Cache-Control', 'no-store')
   return new Response(response.body, { status: response.status, headers })
+}
+
+export async function readGoogleIdentity(request) {
+  const response = await handle(new Request(new URL('/api/auth/session', request.url), {
+    headers: { cookie: request.headers.get('cookie') || '' },
+  }))
+  return response.ok ? response.json() : null
 }
 
 export default { fetch: handle }
